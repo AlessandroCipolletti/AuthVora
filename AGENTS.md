@@ -21,9 +21,9 @@ node packages/authvora/bin/authvora.js --help
 ## Layout
 
 - `packages/authvora` is the only package. Public imports are `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, and `authvora/mcp`.
-- Those exports are scaffolds. `createAuthvora` throws `NOT_IMPLEMENTED`.
+- Those exports are scaffolds. `createAuthvora` and `createAuthvoraHandler` throw `NOT_IMPLEMENTED`. `authvora/mcp` exports the placeholder `createMcpServer`.
 - `packages/authvora/capabilities.json` is `{ "version": 1, "features": [] }`. Do not claim a feature tested until a test covers it.
-- Architecture choices will live in `adr/`. Change a decision with a new ADR.
+- Architecture choices are accepted in `adr/` (0000–0021). The index is [llms.txt](llms.txt). Change a decision with a new ADR. Do not silently edit an accepted decision.
 
 ## Safety
 
@@ -32,4 +32,4 @@ node packages/authvora/bin/authvora.js --help
 
 ## Milestones
 
-Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). This repository is a scaffold. Auth, sessions, tenancy, and migrations are not implemented.
+Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). This repository is a scaffold with accepted ADRs. Auth, sessions, tenancy, and migrations are not implemented.

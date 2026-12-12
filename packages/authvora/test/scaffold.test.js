@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { createHttpHandler } from 'authvora/http'
+import { createAuthvoraHandler } from 'authvora/http'
 import { readManifest } from 'authvora/manifest'
 import { createMcpServer } from 'authvora/mcp'
 import { NOT_IMPLEMENTED, createAuthvora } from 'authvora/server'
@@ -14,7 +14,7 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 test('public exports resolve', () => {
   assert.equal(typeof createAuthvora, 'function')
-  assert.equal(typeof createHttpHandler, 'function')
+  assert.equal(typeof createAuthvoraHandler, 'function')
   assert.equal(typeof createMcpServer, 'function')
   assert.equal(typeof readManifest, 'function')
   assert.equal(typeof createTestContext, 'function')
@@ -31,7 +31,7 @@ test('createAuthvora throws NOT_IMPLEMENTED', () => {
 
 test('http and mcp placeholders throw NOT_IMPLEMENTED', () => {
   assert.throws(
-    () => createHttpHandler(),
+    () => createAuthvoraHandler(),
     (error) => error instanceof Error && 'code' in error && error.code === 'NOT_IMPLEMENTED',
   )
   assert.throws(

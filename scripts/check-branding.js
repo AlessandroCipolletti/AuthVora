@@ -7,10 +7,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const needle = ['bo', 'os', 'tr', 'ad'].join('')
 const skipDirs = new Set(['node_modules', 'dist', '.git', 'coverage'])
 
+function gitList(args) {
+  const out = execFileSync('git', args, { cwd: root })
+  return out.toString('utf8').split('\0').filter(Boolean)
+}
+
 function listTracked() {
   try {
-    const out = execFileSync('git', ['ls-files', '-z'], { cwd: root })
-    return out.toString('utf8').split('\0').filter(Boolean)
+    const tracked = gitList(['ls-files', '-z'])
+    const untracked = gitList(['ls-files', '-z', '--others', '--exclude-standard'])
+    return [...new Set([...tracked, ...untracked])]
   } catch {
     return null
   }

@@ -1,0 +1,29 @@
+# Features
+
+Planned v1 feature ids. **None of these are implemented or `tested`.** The registry does not exist yet. [packages/authvora/capabilities.json](../packages/authvora/capabilities.json) stays `{ "version": 1, "features": [] }` until a later step adds entries that match the rules in [ADR 0006](../adr/0006-feature-selection.md) and [ADR 0008](../adr/0008-agent-surface.md).
+
+Core is always on once storage exists. Every other row is opt-in. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
+
+| Feature id | Planned role | ADR |
+| --- | --- | --- |
+| `core` | Users, passwords, sessions, open or invite-only signup, terms gate, migrations, feature rows, audit | [0004](../adr/0004-session-and-cookies.md), [0006](../adr/0006-feature-selection.md) |
+| `email-verification` | Verification tokens, grace, lockout signal | [0007](../adr/0007-host-hooks.md) |
+| `password-reset` | Reset tokens | [0004](../adr/0004-session-and-cookies.md) |
+| `oauth-google` | Google authorization code | [0005](../adr/0005-oauth-identity.md) |
+| `oauth-facebook` | Facebook authorization code | [0005](../adr/0005-oauth-identity.md) |
+| `oauth-github` | GitHub authorization code | [0020](../adr/0020-github-and-apple.md) |
+| `oauth-apple` | Sign in with Apple (`form_post`) | [0020](../adr/0020-github-and-apple.md) |
+| `passkeys` | WebAuthn register and authenticate | [0016](../adr/0016-passkeys.md) |
+| `totp` | TOTP enroll, verify, recovery codes | [0017](../adr/0017-totp.md) |
+| `email-otp` | 6-digit email codes, 5-minute TTL | [0018](../adr/0018-email-otp.md) |
+| `tenancy` | Tenants, members, invites, member audit | [0003](../adr/0003-tenant-naming.md) |
+| `tenant-api-keys` | One key per tenant, hash and prefix | [0021](../adr/0021-threat-model.md) |
+| `account-lifecycle` | Disable, delete, blacklist, GDPR export | [0004](../adr/0004-session-and-cookies.md) |
+| `login-abuse-protection` | Database attempt counters | [0011](../adr/0011-login-abuse.md) |
+| `admin-users` | Platform-admin user search | [0006](../adr/0006-feature-selection.md) |
+| `mcp-oauth` | MCP OAuth authorization server | [0019](../adr/0019-mcp-oauth.md) |
+| `webhooks` | Signed HTTP delivery, database outbox | [0014](../adr/0014-events-and-webhooks.md) |
+
+Unsupported in v1, not rows a host can enable: `oauth-discord`, `email-change`, `saml-sso`. See [docs/limitations.md](limitations.md).
+
+`hostedControlPlane` stays unsupported ([ADR 0009](../adr/0009-no-ui-no-hosted-control-plane.md)).

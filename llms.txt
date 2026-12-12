@@ -1,8 +1,42 @@
 # AuthVora
 
-Scaffold only. Public exports exist and throw or return placeholders. No auth behavior is implemented. See [capabilities.json](packages/authvora/capabilities.json).
+Implementation is in progress. Architecture is locked in `adr/`. Public exports exist and throw or return placeholders. No auth behavior is implemented. Do not treat this file as an integration guide yet. See [capabilities.json](packages/authvora/capabilities.json) (`features` is empty; nothing is `tested`).
+
+## Start here
 
 - [README](README.md)
 - [Agents working on this repo](AGENTS.md)
-- [Skill](skills/authvora/SKILL.md) — not ready
+- [Skill](skills/authvora/SKILL.md) — scaffold and ADR phase; not ready to integrate
+- [Limitations](docs/limitations.md) — non-goals and residual security risks
+- [Planned features](docs/features.md) — feature ids, not tested
+- [Security stub](docs/agents/security.md) — points at [ADR 0021](adr/0021-threat-model.md)
+- [Coexistence with Payvora](docs/agents/coexistence-payvora.md)
+- [Coexistence with Filevora](docs/agents/coexistence-filevora.md)
 - [Changelog](CHANGELOG.md)
+
+## ADRs
+
+Decisions below are accepted. Code that contradicts them needs a new ADR.
+
+- [0000 Package name](adr/0000-package-name.md) — npm `authvora`, product AuthVora
+- [0001 Package layout](adr/0001-package-layout.md) — `server`, `http`, `types`, `testing`, `manifest`, `mcp`; no UI packages
+- [0002 Scope split](adr/0002-scope-split.md) — AuthVora is identity and tenancy; the host is the product; Payvora is money; no cross-imports
+- [0003 Tenant naming](adr/0003-tenant-naming.md) — internal noun `tenant`; hosts may say workspace or organization
+- [0004 Session and cookies](adr/0004-session-and-cookies.md) — HS256 ids-only JWTs, HttpOnly cookies, hash storage, refresh rotation, TTLs
+- [0005 OAuth identity](adr/0005-oauth-identity.md) — unique provider and subject; Google, Facebook, GitHub, Apple
+- [0006 Feature selection](adr/0006-feature-selection.md) — registry owns tables, routes, and env; do not migrate on import; signup mode and terms gate
+- [0007 Host hooks](adr/0007-host-hooks.md) — `sendMail`, `enrichSession`, `canInviteMembers`, `beforeMcpAuthorizeContinue`, `onEvent`
+- [0008 Agent surface](adr/0008-agent-surface.md) — `tested` requires tests, docs, and a recipe
+- [0009 No UI, no hosted control plane](adr/0009-no-ui-no-hosted-control-plane.md)
+- [0010 Stability and semver](adr/0010-stability-semver.md)
+- [0011 Login abuse](adr/0011-login-abuse.md) — database counters; Redis is not required
+- [0012 CSRF and auth modes](adr/0012-csrf-and-auth-modes.md) — `bearer`, `cookie`, or `both`
+- [0013 Import and UUIDs](adr/0013-import-uuids.md) — preserve host ids; do not import sessions
+- [0014 Events and webhooks](adr/0014-events-and-webhooks.md) — `schemaVersion: 1`, signed POSTs, database outbox
+- [0015 Login methods](adr/0015-login-methods.md) — `AUTHVORA_LOGIN_METHODS` plus discovery
+- [0016 Passkeys](adr/0016-passkeys.md) — WebAuthn RP id and origin
+- [0017 TOTP](adr/0017-totp.md) — enroll, `mfaToken`, recovery codes, policy
+- [0018 Email OTP](adr/0018-email-otp.md) — 6 digits, 5-minute TTL
+- [0019 MCP OAuth](adr/0019-mcp-oauth.md) — DCR, PKCE, rotating refresh, host continue hook
+- [0020 GitHub and Apple](adr/0020-github-and-apple.md) — Apple `form_post`; email requirements
+- [0021 Threat model](adr/0021-threat-model.md) — assets, attackers, controls, residual risks; secure defaults win
