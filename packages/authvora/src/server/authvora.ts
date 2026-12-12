@@ -9,6 +9,8 @@ import { ApiKeyService } from '../api-keys/service.js'
 import type { ApiKeyMeta, ApiKeyPrincipal, ApiKeyRotation } from '../api-keys/types.js'
 import { TenancyService } from '../tenancy/service.js'
 import { McpOAuthService } from '../mcp/service.js'
+import { verifyWebhookSignature, type VerifyWebhookSignatureInput } from '../webhooks/sign.js'
+import { enqueueWebhookEvent, WebhookService, type WebhookDeliveryReport, type WebhookEndpoint, type WebhookEndpointCreated, type WebhookEndpointInput } from '../webhooks/service.js'
 import type { McpAccess, McpAuthorizeInput, McpClientRegistration, McpContinueInput, McpRedirect, McpTokenResult } from '../mcp/types.js'
 import type { McpAuthorizationServerMetadata } from '../mcp/urls.js'
 import { OAuthService } from '../oauth/service.js'
@@ -17,6 +19,7 @@ import { PasskeyService, type PasskeyRegisterResult, type PasskeySummary } from 
 import type { OAuthAuthorizeInput, OAuthCallbackInput, OAuthCallbackResult, OAuthProviderStatus } from '../oauth/types.js'
 import type { EmailVerificationStatus } from '../email/lockout.js'
 import type {
+  AuthvoraEvent,
   AuthvoraUser,
   ChangePasswordInput,
   CreateSessionInput,
@@ -157,6 +160,14 @@ export class Authvora {
     verifyAccess: (token: string) => Promise<McpAccess | null>
   }
 
+  readonly webhooks: {
+    upsertEndpoint: (input: WebhookEndpointInput) => Promise<WebhookEndpoint | WebhookEndpointCreated>
+    listEndpoints: () => Promise<{ endpoints: WebhookEndpoint[] }>
+    deleteEndpoint: (id: string) => Promise<{ ok: true }>
+    deliverDue: () => Promise<WebhookDeliveryReport>
+    verifySignature: (input: VerifyWebhookSignatureInput) => boolean
+  }
+
   readonly oauth: {
     status: (provider: string) => OAuthProviderStatus
     authorize: (provider: string, input?: OAuthAuthorizeInput) => Promise<{ authorizationUrl: string }>
@@ -168,6 +179,9 @@ export class Authvora {
   #config: ResolvedConfig
   #store?: AuthvoraStore
   #closed = false
+  #stopping = false
+  #polling = false
+  #poller?: ReturnType<typeof setInterval>
   #ready: Promise<void>
   #tail: Promise<void> = Promise.resolve()
 
@@ -182,6 +196,7 @@ export class Authvora {
     const runAccount = <T>(fn: (account: AccountService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withAccount(fn))
     const runApiKeys = <T>(fn: (apiKeys: ApiKeyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withApiKeys(fn))
     const runMcp = <T>(fn: (mcp: McpOAuthService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withMcp(fn))
+    const runWebhooks = <T>(fn: (webhooks: WebhookService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withWebhooks(fn))
     this.users = {
       signup: (input, context) => run((service) => service.signup(input, context)),
       login: (input, context) => run((service) => service.login(input, context)),
@@ -269,6 +284,13 @@ export class Authvora {
       revoke: (body, authorizationHeader) => runMcp((mcp) => mcp.revoke(body, authorizationHeader)),
       verifyAccess: (token) => runMcp((mcp) => mcp.verifyAccess(token)),
     }
+    this.webhooks = {
+      upsertEndpoint: (input) => runWebhooks((webhooks) => webhooks.upsertEndpoint(input)),
+      listEndpoints: () => runWebhooks((webhooks) => webhooks.listEndpoints()),
+      deleteEndpoint: (id) => runWebhooks((webhooks) => webhooks.deleteEndpoint(id)),
+      deliverDue: () => runWebhooks((webhooks) => webhooks.deliverDue()),
+      verifySignature: (input) => verifyWebhookSignature(input),
+    }
     this.oauth = {
       status: (provider) => oauthStatus(this.#config, provider),
       authorize: (provider, input) => runOAuth((oauth) => oauth.authorize(provider, input)),
@@ -293,12 +315,57 @@ export class Authvora {
       throw sanitizeDbError(error)
     }
     this.#store = new AuthvoraStore(driver, this.#config.now)
-    if (!this.#config.autoMigrate) return
-    try {
-      await runMigrations(this.#store, this.#config.features)
-    } catch (error) {
-      throw sanitizeDbError(error, 'MIGRATION_FAILED')
+    if (this.#config.autoMigrate) {
+      try {
+        await runMigrations(this.#store, this.#config.features)
+      } catch (error) {
+        throw sanitizeDbError(error, 'MIGRATION_FAILED')
+      }
     }
+    this.#wireWebhookHooks()
+    this.#startWebhookPoller()
+  }
+
+  #wireWebhookHooks(): void {
+    if (!this.#store || !this.#config.features.includes('webhooks')) return
+    const store = this.#store
+    const config = this.#config
+    const host = config.hooks.onEvent
+    this.#config = {
+      ...config,
+      hooks: {
+        ...config.hooks,
+        onEvent: async (event: AuthvoraEvent) => {
+          let failure: unknown
+          try {
+            await enqueueWebhookEvent(store, config, event)
+          } catch (error) {
+            failure = error
+          }
+          if (host) await host(event)
+          if (failure) throw failure
+        },
+      },
+    }
+  }
+
+  #startWebhookPoller(): void {
+    if (!this.#config.features.includes('webhooks') || !this.#config.webhooks.autoDeliver) return
+    this.#poller = setInterval(() => {
+      if (this.#stopping || this.#polling) return
+      this.#polling = true
+      void this.#enqueue(async () => {
+        try {
+          if (this.#stopping) return
+          await this.#withWebhooks((webhooks) => webhooks.deliverDue())
+        } catch {
+          return
+        } finally {
+          this.#polling = false
+        }
+      })
+    }, this.#config.webhooks.pollIntervalMs)
+    this.#poller.unref()
   }
 
   #enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -371,6 +438,11 @@ export class Authvora {
     return fn(new ApiKeyService(store, this.#config, identity))
   }
 
+  async #withWebhooks<T>(fn: (webhooks: WebhookService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    return fn(new WebhookService(store, this.#config))
+  }
+
   async #withMcp<T>(fn: (mcp: McpOAuthService) => Promise<T>): Promise<T> {
     const store = await this.#readyStore()
     const identity = new IdentityService(store, this.#config)
@@ -415,6 +487,11 @@ export class Authvora {
   }
 
   async close(): Promise<void> {
+    this.#stopping = true
+    if (this.#poller) {
+      clearInterval(this.#poller)
+      this.#poller = undefined
+    }
     await this.#enqueue(async () => {
       try {
         await this.#ready

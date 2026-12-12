@@ -1,6 +1,6 @@
 # REST API
 
-`createAuthvoraHandler` mounts these routes. Email, password, passkey, TOTP, email OTP, tenancy, tenant API key, export, and admin routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. MCP routes return `FEATURE_DISABLED` when `mcp-oauth` is off.
+`createAuthvoraHandler` mounts these routes. Email, password, passkey, TOTP, email OTP, tenancy, tenant API key, export, admin, and webhook routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. MCP routes return `FEATURE_DISABLED` when `mcp-oauth` is off.
 
 | Method | Path | Auth | Success |
 | --- | --- | --- | --- |
@@ -59,6 +59,11 @@
 | `GET` | `/mcp/oauth/continue` | Browser session | 302. Requires `mcp-oauth` |
 | `POST` | `/mcp/oauth/token` | Client authentication | 200 token response. Requires `mcp-oauth` |
 | `POST` | `/mcp/oauth/revoke` | Client authentication | 200 `{}`. Requires `mcp-oauth` |
+| `GET` | `/v1/webhooks/endpoints` | Access token | 200 `{ endpoints }`. Requires `webhooks` and `isAdmin`. No secret |
+| `POST` | `/v1/webhooks/endpoints` | Access token | 201 endpoint plus `secret` once. Requires `webhooks` and `isAdmin` |
+| `PATCH` | `/v1/webhooks/endpoints/:id` | Access token | 200 endpoint. Requires `webhooks` and `isAdmin` |
+| `DELETE` | `/v1/webhooks/endpoints/:id` | Access token | 200 `{ ok: true }`. Requires `webhooks` and `isAdmin` |
+| `POST` | `/v1/webhooks/deliver` | Access token | 200 `{ delivered, failed, pending }`. Requires `webhooks` and `isAdmin` |
 
 Confirm takes `{ token }`. Resend uses the same access token as `PATCH /v1/me`. Request-reset takes `{ email }`. Reset takes `{ token, password }`. When the feature is off, these four routes return `FEATURE_DISABLED` (404). With `email-verification` on, `POST /v1/verify` also returns `emailVerificationLockout` and `emailVerificationHoursRemaining`. Verify stays 200 after the grace window.
 
@@ -70,7 +75,7 @@ Cookie mode reads only the cookies named by `cookies.accessName` and `cookies.re
 
 `both` sets cookies and also returns tokens. A request with `Authorization` is treated as bearer and skips the CSRF header. A request without it follows the cookie rules.
 
-Cookie and `both` mutations require `X-Authvora-CSRF` unless that exception applies. Failure is `CSRF_FAILED`. `GET` does not require it. Bearer mode does not require the header, and a bearer request in `both` mode does not either. `POST /v1/oauth/:provider/callback` does not either, because Apple sends `form_post` from another site and the OAuth state is the CSRF token. Exchange and unlink still require the header. `POST /mcp/oauth/register`, `POST /mcp/oauth/token`, and `POST /mcp/oauth/revoke` do not require the header. Those calls are for the MCP client, not the browser session. See [MCP OAuth](../agents/mcp.md). See [Auth modes](../agents/auth-modes.md) and [OAuth](../agents/oauth.md).
+Cookie and `both` mutations require `X-Authvora-CSRF` unless that exception applies. Failure is `CSRF_FAILED`. `GET` does not require it. Bearer mode does not require the header, and a bearer request in `both` mode does not either. `POST /v1/oauth/:provider/callback` does not either, because Apple sends `form_post` from another site and the OAuth state is the CSRF token. Exchange and unlink still require the header. `POST /mcp/oauth/register`, `POST /mcp/oauth/token`, and `POST /mcp/oauth/revoke` do not require the header. Those calls are for the MCP client, not the browser session. Webhook mutations follow the same CSRF rule as the other mutations. `GET /v1/webhooks/endpoints` does not. See [Webhooks](../agents/webhooks.md). See [MCP OAuth](../agents/mcp.md). See [Auth modes](../agents/auth-modes.md) and [OAuth](../agents/oauth.md).
 
 `login-abuse-protection` applies to `POST /v1/login`, `POST /v1/password/request-reset`, `POST /v1/login/email-otp/request`, `POST /v1/login/email-otp/verify`, and `POST /v1/mfa/totp/verify`. Locked login is 429 `ACCOUNT_TEMPORARILY_LOCKED`. Locked verify is 429 `RATE_LIMITED`. Both include `retryAfterSeconds` and `Retry-After`. Reset and OTP request stay 200 with the generic message and send no mail while locked. See [Login abuse](../agents/login-abuse.md).
 

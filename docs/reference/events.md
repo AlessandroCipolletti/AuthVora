@@ -40,9 +40,11 @@
 | `mcp.client_registered` | A dynamic MCP client was stored | `clientId`. `userId` is empty |
 | `mcp.token_issued` | An MCP access token and refresh token were issued | `clientId`. `reason` is `authorization_code` or `refresh_token` |
 | `mcp.token_revoked` | An MCP refresh family was revoked | `clientId`. `reason` is `revoke` or `refresh_reuse` |
+| `webhook.delivered` | A signed POST returned 2xx and the outbox row was marked delivered | `endpointId`. In-process only |
+| `webhook.failed` | A delivery became permanent | `endpointId`, `reason`. In-process only |
 
 `reason` on `session.revoked` is `logout`, `refresh_reuse`, `revoke`, `revoke_all`, `revoke_others`, `password_changed`, `password_reset`, `disabled`, `blacklist`, or `soft_deleted`. `member.role_changed` may set `reason` to `founder_transfer`. Invite events may set `reason` to `resend` or `not_allowed`. `password.reset_requested` and `email.verified` are emitted only when those features are enabled. Tenancy events are emitted only when `tenancy` is enabled. `api_key.rotated` requires `tenant-api-keys`. The account events require `account-lifecycle`. `user.hard_deleted` is delivered to `onEvent` and is not stored in `authvora_audit_logs`. The payloads do not include verification tokens, reset tokens, email OTP codes, TOTP secrets, recovery codes, invite tokens, API key secrets, `mfaToken` values, MCP client secrets, authorization codes, refresh tokens, or MCP access tokens. MCP events require `mcp-oauth`. A primary login that still needs TOTP emits `mfa.challenged` and does not emit `session.created` until verify or enroll confirm.
 
 `provider` is `google`, `facebook`, `github`, or `apple`. OAuth events do not include the provider subject or tokens.
 
-The same facts are stored in `authvora_audit_logs`. Tenancy facts are also stored in `authvora_tenant_member_audit`. HTTP webhook delivery is the `webhooks` feature and is not implemented. Unknown event names should be ignored by hosts. Removing a field requires a new `schemaVersion`.
+The same facts are stored in `authvora_audit_logs`. Tenancy facts are also stored in `authvora_tenant_member_audit`. HTTP delivery is the `webhooks` feature. See [Webhooks](../agents/webhooks.md). `webhook.delivered` and `webhook.failed` are in-process only and are not POSTed. Unknown event names should be ignored by hosts. Removing a field requires a new `schemaVersion`.

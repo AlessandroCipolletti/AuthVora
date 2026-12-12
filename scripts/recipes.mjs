@@ -1,10 +1,12 @@
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createAuthvoraHandler } from 'authvora/http'
 import { createPkce, mcpAuthorizeUrl, readAuthorizationRedirect } from 'authvora/mcp'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, verifyWebhookSignature } from 'authvora/server'
 import { createFakeMailer, createFakeOAuth, createFakeWebAuthn, totpCode } from 'authvora/testing'
 
 const SECRET = 'recipe-jwt-secret-with-enough-entropy-01'
@@ -804,6 +806,71 @@ async function mcpLoopback() {
   }
 }
 
+async function webhookDelivery() {
+  const received = []
+  const server = createServer((req, res) => {
+    const chunks = []
+    req.setEncoding('utf8')
+    req.on('data', (chunk) => {
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      received.push({
+        body: chunks.join(''),
+        event: req.headers['x-authvora-event'],
+        timestamp: req.headers['x-authvora-timestamp'],
+        signature: req.headers['x-authvora-signature'],
+      })
+      res.writeHead(200)
+      res.end('ok')
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  const port = address && typeof address === 'object' ? address.port : 0
+  const auth = createAuthvora(
+    base({
+      features: ['webhooks'],
+      webhooks: { encryptionKey: 'webhook-encryption-key-with-entropy-01', allowLoopback: true },
+    }),
+  )
+  try {
+    const endpoint = await auth.webhooks.upsertEndpoint({
+      url: `http://127.0.0.1:${port}/hook`,
+      events: ['user.created'],
+    })
+    await auth.users.signup({
+      email: 'ada@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+    })
+    const report = await auth.webhooks.deliverDue()
+    const item = received[0]
+    if (report.delivered !== 1 || !item || item.event !== 'user.created') throw new Error('webhook')
+    if (item.body.includes('Password1') || item.body.includes('awhsec_')) throw new Error('webhook')
+    const signed = verifyWebhookSignature({
+      secret: endpoint.secret,
+      body: item.body,
+      timestamp: item.timestamp,
+      signature: item.signature,
+    })
+    const forged = verifyWebhookSignature({
+      secret: endpoint.secret,
+      body: item.body,
+      timestamp: item.timestamp,
+      signature: 'sha256=0000',
+    })
+    if (!signed || forged) throw new Error('webhook')
+    const again = await auth.webhooks.deliverDue()
+    if (again.delivered !== 0 || received.length !== 1) throw new Error('webhook')
+  } finally {
+    await auth.close()
+    server.close()
+    await once(server, 'close')
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
@@ -819,6 +886,7 @@ const scenarios = [
   ['lockout-and-recover', lockoutAndRecover],
   ['cookie-csrf', cookieCsrf],
   ['mcp-loopback', mcpLoopback],
+  ['webhook-delivery', webhookDelivery],
 ]
 
 for (const [name, run] of scenarios) {

@@ -51,6 +51,9 @@ export type {
   McpTokenResult,
 } from '../mcp/types.js'
 export type { McpAuthorizationServerMetadata } from '../mcp/urls.js'
+export { verifyWebhookSignature } from '../webhooks/sign.js'
+export type { VerifyWebhookSignatureInput } from '../webhooks/sign.js'
+export type { WebhookDeliveryReport, WebhookEndpoint, WebhookEndpointCreated, WebhookEndpointInput } from '../webhooks/service.js'
 export {
   assertEmailVerificationUnlocked,
   emailVerificationStatus,

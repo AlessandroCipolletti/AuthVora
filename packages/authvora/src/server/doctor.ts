@@ -113,6 +113,30 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
   checks.push(...oauthConfigChecks(config))
   checks.push(...factorConfigChecks(config))
 
+  if (config.mode !== 'test' && config.features.includes('webhooks')) {
+    const problem = jwtSecretProblem(config.webhooks.encryptionKey)
+    const severity = config.mode === 'production' ? 'error' as const : 'warning' as const
+    if (!problem) {
+      checks.push({
+        id: 'webhook-key',
+        ok: true,
+        severity: 'error',
+        code: 'WEBHOOK_KEY_OK',
+        detail: 'AUTHVORA_WEBHOOK_ENCRYPTION_KEY is set.',
+      })
+    } else {
+      checks.push({
+        id: 'webhook-key',
+        ok: false,
+        severity,
+        code: problem === 'missing' ? 'WEBHOOK_KEY_MISSING' : 'WEBHOOK_KEY_WEAK',
+        detail: problem === 'missing'
+          ? 'AUTHVORA_WEBHOOK_ENCRYPTION_KEY is not set.'
+          : 'AUTHVORA_WEBHOOK_ENCRYPTION_KEY is too short or too easy to guess.',
+      })
+    }
+  }
+
   if (config.mode !== 'test' && config.features.includes('mcp-oauth') && !config.mcp.publicBaseUrl) {
     checks.push({
       id: 'mcp-public-base',

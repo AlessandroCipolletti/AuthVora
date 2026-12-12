@@ -80,6 +80,11 @@
       "id": "mcp-oauth",
       "status": "tested",
       "tests": ["mcp.test.js"]
+    },
+    {
+      "id": "webhooks",
+      "status": "tested",
+      "tests": ["webhooks.test.js"]
     }
   ]
 }

@@ -54,6 +54,13 @@ export interface McpSettings {
   redirectOrigins: readonly string[]
 }
 
+export interface WebhookSettings {
+  autoDeliver: boolean
+  allowLoopback: boolean
+  encryptionKey?: string
+  pollIntervalMs: number
+}
+
 export interface AuthvoraConfigInput {
   storage: { databaseUrl: string; sqlite?: SqliteImplementation }
   features?: string | readonly string[]
@@ -115,6 +122,13 @@ export interface AuthvoraConfigInput {
     loginUrl?: string
     redirectOrigins?: string | readonly string[]
   }
+  /** When set, replaces webhook environment variables. Omit it to read them. */
+  webhooks?: {
+    autoDeliver?: boolean
+    allowLoopback?: boolean
+    encryptionKey?: string
+    pollIntervalMs?: number
+  }
 }
 
 export interface ResolvedConfig {
@@ -149,6 +163,7 @@ export interface ResolvedConfig {
   emailOtpAllowSignup: boolean
   createPersonalTenantOnSignup: boolean
   mcp: McpSettings
+  webhooks: WebhookSettings
 }
 
 const WEAK_SECRETS = new Set(['secret', 'password', 'changeme', 'authvora', 'test', 'jwt', 'change-me'])
@@ -262,6 +277,10 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     mcpPublicBaseUrl: config.mcp.publicBaseUrl ?? null,
     mcpLoginUrl: config.mcp.loginUrl ?? null,
     mcpRedirectOrigins: [...config.mcp.redirectOrigins],
+    webhooksAutoDeliver: config.webhooks.autoDeliver,
+    webhooksAllowLoopback: config.webhooks.allowLoopback,
+    hasWebhookEncryptionKey: Boolean(config.webhooks.encryptionKey),
+    webhooksPollIntervalMs: config.webhooks.pollIntervalMs,
   }
 }
 
@@ -349,6 +368,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const emailOtpAllowSignup = resolveBool(input.emailOtpAllowSignup, env.AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP, false, 'AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP')
   const createPersonalTenantOnSignup = input.createPersonalTenantOnSignup !== false
   const mcp = resolveMcp(input, env)
+  const webhooks = resolveWebhooks(input, env, features, mode)
   const needsVerificationMail = features.includes('email-verification') && !skipEmailVerification && !logAuthEmailsToConsole
   const needsResetMail = features.includes('password-reset') && !logAuthEmailsToConsole
   if ((needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
@@ -386,6 +406,32 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     emailOtpAllowSignup,
     createPersonalTenantOnSignup,
     mcp,
+    webhooks,
+  }
+}
+
+function resolveWebhooks(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv, features: readonly string[], mode: AuthvoraMode): WebhookSettings {
+  const explicit = input.webhooks !== undefined
+  const enabled = features.includes('webhooks')
+  const encryptionKey = cleanSecret(explicit ? input.webhooks?.encryptionKey : env.AUTHVORA_WEBHOOK_ENCRYPTION_KEY)
+  const pollIntervalMs = resolveInt(input.webhooks?.pollIntervalMs, undefined, 5000, 200, 300_000, 'webhook poll interval')
+  let allowLoopback = false
+  if (explicit || enabled) {
+    allowLoopback = resolveBool(
+      input.webhooks?.allowLoopback,
+      explicit ? undefined : env.AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK,
+      false,
+      'AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK',
+    )
+  }
+  if (allowLoopback && enabled && mode === 'production') {
+    throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK is not allowed in production.')
+  }
+  return {
+    autoDeliver: input.webhooks?.autoDeliver === true,
+    allowLoopback,
+    encryptionKey,
+    pollIntervalMs,
   }
 }
 

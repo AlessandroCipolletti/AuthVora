@@ -1,4 +1,4 @@
-import { commandError, doctorCommand, featuresListCommand, migrateCommand, migrateStatusCommand } from './commands.js'
+import { commandError, doctorCommand, featuresListCommand, migrateCommand, migrateStatusCommand, webhooksDeliverCommand } from './commands.js'
 import { AuthvoraError } from '../errors.js'
 
 function option(argv: string[], name: string): string | undefined {
@@ -22,6 +22,7 @@ Usage:
   authvora features enable <id>
   authvora features disable <id>
   authvora doctor
+  authvora webhooks deliver
   authvora --help
 
 Flags:
@@ -38,6 +39,7 @@ Features without their own SQL record an empty baseline.
 Importing the package does not migrate. autoMigrate defaults to false.
 features enable and features disable are not available yet. Set AUTHVORA_FEATURES and run migrate.
 Disabling a feature does not drop tables.
+authvora webhooks deliver sends due signed deliveries. It needs the webhooks feature and AUTHVORA_WEBHOOK_ENCRYPTION_KEY.
 `
 
 function print(value: unknown, code: number): number {
@@ -70,6 +72,8 @@ export async function main(argv: string[]): Promise<number> {
       const report = await doctorCommand(process.env, featuresFlag)
       return print(report, report.ok ? 0 : 1)
     }
+    if (command === 'webhooks' && args[1] === 'deliver') return print(await webhooksDeliverCommand(process.env, featuresFlag), 0)
+    if (command === 'webhooks') return print({ code: 'INVALID_INPUT', message: 'Unknown webhooks command. Use authvora webhooks deliver.' }, 1)
     return print({ code: 'INVALID_INPUT', message: `Unknown command ${command}.` }, 1)
   } catch (error) {
     return print(commandError(error), 1)

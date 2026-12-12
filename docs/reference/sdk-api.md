@@ -168,6 +168,14 @@ Present on every instance. Calls throw `FEATURE_DISABLED` until `mcp-oauth` is e
 
 Passing `mcp` replaces `AUTHVORA_MCP_*`. `authvora/mcp` exports `createPkce`, `pkceChallenge`, `authorizationServerMetadata`, `mcpAuthorizeUrl`, and `readAuthorizationRedirect`.
 
+## `webhooks`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `webhooks` is enabled. See [Webhooks](../agents/webhooks.md).
+
+`upsertEndpoint({ url, events, enabled })` creates an endpoint and returns `secret` once. `upsertEndpoint({ id, url, events, enabled })` updates and does not return `secret`. `listEndpoints()` returns `{ endpoints }` without secrets. `deleteEndpoint(id)` returns `{ ok: true }`. `deliverDue()` returns `{ delivered, failed, pending }`. `verifySignature(input)` is synchronous and matches `verifyWebhookSignature` from `authvora/server`. HTTP admin routes require `isAdmin`. These methods do not.
+
+Passing `webhooks` replaces `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` and `AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK`. `autoDeliver` and `pollIntervalMs` are config only.
+
 ## Issued session
 
 ```ts
@@ -189,4 +197,4 @@ Passing `mcp` replaces `AUTHVORA_MCP_*`. `authvora/mcp` exports `createPkce`, `p
 
 From `authvora/http`. Returns `(request: Request) => Promise<Response>`. See [REST API](rest-api.md) and [Host integration](../agents/host-integration.md).
 
-`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret, the TOTP pepper, OAuth client secrets, or the Apple private key. It reports `hasTotpPepper`, `webauthnRpId`, `webauthnOrigin`, `webauthnDerived`, `mcpScopes`, `mcpPublicBaseUrl`, `mcpLoginUrl`, and `mcpRedirectOrigins`. The MCP fields are not secrets.
+`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret, the TOTP pepper, the webhook encryption key, OAuth client secrets, or the Apple private key. It reports `hasTotpPepper`, `hasWebhookEncryptionKey`, `webhooksAutoDeliver`, `webhooksAllowLoopback`, `webhooksPollIntervalMs`, `webauthnRpId`, `webauthnOrigin`, `webauthnDerived`, `mcpScopes`, `mcpPublicBaseUrl`, `mcpLoginUrl`, and `mcpRedirectOrigins`. The MCP fields and the webhook flags are not secrets.

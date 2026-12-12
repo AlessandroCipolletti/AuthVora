@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, and MCP OAuth are implemented. Webhooks are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md). Login abuse is [login-abuse.md](login-abuse.md). MCP OAuth is [mcp.md](mcp.md). Auth modes are [auth-modes.md](auth-modes.md).
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are implemented. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md). Login abuse is [login-abuse.md](login-abuse.md). MCP OAuth is [mcp.md](mcp.md). Webhooks are [webhooks.md](webhooks.md). Auth modes are [auth-modes.md](auth-modes.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -61,7 +61,7 @@ Refresh rotates the refresh token. Presenting a refresh token that was already r
 | Hook | When |
 | --- | --- |
 | `onUserCreated` | After a committed signup |
-| `onEvent` | After each committed identity, OAuth, passkey, TOTP, email OTP, tenancy, API key, or account event |
+| `onEvent` | After each committed identity, OAuth, passkey, TOTP, email OTP, tenancy, API key, account, or webhook lifecycle event. When `webhooks` is on, deliverable events are also written to the outbox |
 | `enrichSession` | After signup, login, refresh, email confirm, or `sessions.create`. Return extra JSON fields. `accessToken`, `refreshToken`, `user`, and `sessionId` stay canonical |
 | `onSessionIssued` | After enrichment, with the response the caller receives |
 | `sendMail` | Verification, the confirmed notice, password reset, email OTP, and optional tenant invites |
@@ -115,6 +115,10 @@ Config on `createAuthvora` wins over the environment.
 | `mcp.publicBaseUrl` | `AUTHVORA_MCP_PUBLIC_BASE_URL` | unset. Discovery falls back to the request origin |
 | `mcp.loginUrl` | `AUTHVORA_MCP_LOGIN_URL` | unset. Required to authorize without a browser session |
 | `mcp.redirectOrigins` | `AUTHVORA_MCP_REDIRECT_ORIGINS` | empty. Loopback client redirects stay allowed |
+| `webhooks.encryptionKey` | `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` | unset. Required to store an endpoint secret when `webhooks` is on |
+| `webhooks.allowLoopback` | `AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK` | false. Rejected in production when `webhooks` is on |
+| `webhooks.autoDeliver` | — | false. In-process poller. No env key |
+| `webhooks.pollIntervalMs` | — | 5000. Range 200–300000. No env key |
 
 The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
 
@@ -124,7 +128,7 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 - Do not put access tokens in `localStorage` or `sessionStorage` when using cookie mode.
 - Do not turn CSRF off for `cookie` or `both`. Bearer clients do not send `X-Authvora-CSRF`.
 - Do not ship production login without `login-abuse-protection`. Doctor warns `LOGIN_ABUSE_DISABLED` when it is off.
-- Do not log `AUTHVORA_JWT_SECRET`, the TOTP pepper, refresh tokens, OTP codes, or passwords. `redactConfig` reports `hasJwtSecret` and `hasTotpPepper`.
+- Do not log `AUTHVORA_JWT_SECRET`, `AUTHVORA_WEBHOOK_ENCRYPTION_KEY`, the TOTP pepper, refresh tokens, OTP codes, endpoint secrets, or passwords. `redactConfig` reports `hasJwtSecret`, `hasTotpPepper`, and `hasWebhookEncryptionKey`.
 - Do not treat `emailVerifiedAt: null` as a bug when `email-verification` is off. When it is on, null means the address is not confirmed yet.
 - Do not hand-roll email verification or password reset. Both are `tested`.
 - Do not hand-roll Google, Facebook, GitHub, or Apple sign-in. Those features are `tested`.
@@ -133,4 +137,5 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 - Do not store a tenant API secret in the host database. Rotate it with AuthVora. The feature is `tested`.
 - Do not hand-roll account disable, delete, or GDPR export. `account-lifecycle` is `tested`.
 - Do not hand-roll platform-admin user search. `admin-users` is `tested`. It has no billing fields.
-- Do not reimplement the MCP authorization server. `mcp-oauth` is `tested`. Webhooks are not.
+- Do not reimplement the MCP authorization server. `mcp-oauth` is `tested`.
+- Do not hand-roll signed outbound webhooks. `webhooks` is `tested`. See [Webhooks](webhooks.md).

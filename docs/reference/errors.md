@@ -28,7 +28,11 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `USER_NOT_FOUND` | 404 | Admin get was asked for an unknown user id |
 | `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
 | `NOT_IMPLEMENTED` | 501 | Unfinished entry points |
-| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, tenancy, tenant API keys, account lifecycle, admin search, or MCP OAuth was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
+| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, tenancy, tenant API keys, account lifecycle, admin search, MCP OAuth, or webhooks was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
+| `WEBHOOK_URL_REJECTED` | 400 | The webhook URL is not an allowed public https target, or loopback was requested without the flag |
+| `WEBHOOK_NOT_FOUND` | 404 | Webhook endpoint id is missing or unknown |
+| `WEBHOOK_KEY_MISSING` | 500 | `webhooks` needs `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` and it is unset |
+| `WEBHOOK_KEY_WEAK` | 500 | That key is short, low-entropy, or a known placeholder outside test mode |
 | `MCP_CLIENT_INVALID` | 400 | OAuth client is missing, unknown, or failed client authentication |
 | `MCP_PKCE_INVALID` | 400 | PKCE method is not S256, or the verifier does not match. The authorization code stays usable |
 | `MCP_GRANT_INVALID` | 400 | Authorization code or refresh token is missing, unknown, expired, consumed, or revoked |

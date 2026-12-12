@@ -463,9 +463,10 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     ],
     events: ['webhook.delivered', 'webhook.failed'],
     tasks: ['webhooks.deliver'],
-    config: ['webhooks.autoDeliver', 'webhooks.allowLoopback', 'webhooks.encryptionKey'],
+    config: ['webhooks.autoDeliver', 'webhooks.allowLoopback', 'webhooks.encryptionKey', 'webhooks.pollIntervalMs'],
     env: ['AUTHVORA_WEBHOOK_ENCRYPTION_KEY', 'AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK'],
     capabilities: ['webhooks'],
+    docs: 'docs/agents/webhooks.md',
   }),
 }
 

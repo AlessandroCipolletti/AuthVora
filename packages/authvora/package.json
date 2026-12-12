@@ -31,6 +31,7 @@
     "dist",
     "bin",
     "capabilities.json",
+    "schemas",
     "README.md",
     "LICENSE"
   ],

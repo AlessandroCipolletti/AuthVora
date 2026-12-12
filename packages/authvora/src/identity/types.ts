@@ -135,6 +135,8 @@ export type AuthvoraEventName =
   | 'mcp.client_registered'
   | 'mcp.token_issued'
   | 'mcp.token_revoked'
+  | 'webhook.delivered'
+  | 'webhook.failed'
 
 export interface AuthvoraEvent {
   schemaVersion: 1
@@ -151,6 +153,8 @@ export interface AuthvoraEvent {
   targetUserId?: string
   inviteId?: string
   clientId?: string
+  /** Set on webhook.delivered and webhook.failed. */
+  endpointId?: string
 }
 
 export interface McpAuthorizeContinueInput {

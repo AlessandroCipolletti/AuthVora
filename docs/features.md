@@ -1,8 +1,8 @@
 # Features
 
-v1 feature ids. The registry is the only assignment of tables, routes, events, config keys, and env keys ([ADR 0006](../adr/0006-feature-selection.md)). **`core` password signup and sessions, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, `login-abuse-protection`, and `mcp-oauth` are `tested`.** See [capabilities.json](../packages/authvora/capabilities.json) and [ADR 0008](../adr/0008-agent-surface.md).
+v1 feature ids. The registry is the only assignment of tables, routes, events, config keys, and env keys ([ADR 0006](../adr/0006-feature-selection.md)). **`core` password signup and sessions, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` are `tested`.** See [capabilities.json](../packages/authvora/capabilities.json) and [ADR 0008](../adr/0008-agent-surface.md).
 
-`core` is always on. `authvora migrate` creates its tables. See [Storage and migrations](guides/storage-and-migrations.md). OAuth features share one baseline. `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `login-abuse-protection`, and `mcp-oauth` each have a version 1 baseline. `account-lifecycle` and `admin-users` record an empty baseline because they use columns that already exist. `webhooks` still records an empty migration. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
+`core` is always on. `authvora migrate` creates its tables. See [Storage and migrations](guides/storage-and-migrations.md). OAuth features share one baseline. `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` each have a version 1 baseline. `account-lifecycle` and `admin-users` record an empty baseline because they use columns that already exist. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
 
 | Feature id | Planned role | ADR |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ v1 feature ids. The registry is the only assignment of tables, routes, events, c
 | `login-abuse-protection` | Database attempt counters. **Tested.** See [Login abuse](agents/login-abuse.md) | [0011](../adr/0011-login-abuse.md) |
 | `admin-users` | Platform-admin user search. **Tested.** See [Admin users](agents/admin-users.md) | [0006](../adr/0006-feature-selection.md) |
 | `mcp-oauth` | MCP OAuth authorization server. **Tested.** See [MCP OAuth](agents/mcp.md) | [0019](../adr/0019-mcp-oauth.md) |
-| `webhooks` | Signed HTTP delivery, database outbox | [0014](../adr/0014-events-and-webhooks.md) |
+| `webhooks` | Signed HTTP delivery, database outbox. **Tested.** See [Webhooks](agents/webhooks.md) | [0014](../adr/0014-events-and-webhooks.md) |
 
 Unsupported in v1, not rows a host can enable: `oauth-discord`, `email-change`, `saml-sso`. See [docs/limitations.md](limitations.md).
 

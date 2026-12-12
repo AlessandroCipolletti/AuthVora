@@ -405,3 +405,39 @@ CREATE INDEX IF NOT EXISTS idx_authvora_mcp_refresh_tokens_expires ON authvora_m
 export function mcpOauthSchemaSql(dialect: SchemaDialect): string {
   return dialectSql(MCP_OAUTH_SCHEMA_SQL, dialect)
 }
+
+/**
+ * Signed outbound webhooks. The endpoint secret is AES-256-GCM ciphertext.
+ * Deliveries are the database outbox. Redis is not used.
+ */
+export const WEBHOOKS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_webhook_endpoints (
+  id VARCHAR(128) PRIMARY KEY,
+  url TEXT NOT NULL,
+  secret_ciphertext TEXT NOT NULL,
+  events TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS authvora_webhook_deliveries (
+  id VARCHAR(128) PRIMARY KEY,
+  endpoint_id VARCHAR(128) NOT NULL,
+  event_id VARCHAR(128) NOT NULL,
+  event VARCHAR(64) NOT NULL,
+  payload_json TEXT NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT NOT NULL,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (endpoint_id, event_id),
+  FOREIGN KEY (endpoint_id) REFERENCES authvora_webhook_endpoints (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_webhook_deliveries_due ON authvora_webhook_deliveries (status, next_attempt_at);
+`
+
+export function webhooksSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(WEBHOOKS_SCHEMA_SQL, dialect)
+}

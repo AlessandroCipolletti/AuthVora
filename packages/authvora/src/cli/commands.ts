@@ -55,6 +55,10 @@ export async function doctorCommand(env: NodeJS.ProcessEnv, featuresFlag?: strin
   return withAuth(env, featuresFlag, (auth) => auth.doctor())
 }
 
+export async function webhooksDeliverCommand(env: NodeJS.ProcessEnv, featuresFlag?: string) {
+  return withAuth(env, featuresFlag, (auth) => auth.webhooks.deliverDue())
+}
+
 export function commandError(error: unknown): { code: string; message: string; details?: Record<string, unknown> } {
   if (isAuthvoraError(error)) {
     return Object.keys(error.details).length > 0

@@ -75,6 +75,9 @@ async function route(
   if (path === '/v1/admin/users' || path.startsWith('/v1/admin/users/')) {
     return adminHttp(authvora, request, path)
   }
+  if (path === '/v1/webhooks/deliver' || path === '/v1/webhooks/endpoints' || path.startsWith('/v1/webhooks/endpoints/')) {
+    return webhookHttp(options, authvora, request, path, body)
+  }
   const expected = ROUTES[path]
   if (!expected) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
   if (request.method.toUpperCase() !== expected) return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
@@ -546,6 +549,48 @@ async function exportHttp(authvora: Authvora, request: Request, body: unknown): 
   if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
   const verified = await authvora.sessions.verifyAccess(token)
   return json(await authvora.users.exportGdpr(verified.user.id), 200)
+}
+
+async function webhookHttp(
+  options: AuthvoraHandlerOptions,
+  authvora: Authvora,
+  request: Request,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  requireFeature(authvora, 'webhooks')
+  const method = request.method.toUpperCase()
+  const transport = authvora.transport()
+  if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
+  const token = accessToken(request, body, transport)
+  if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+  const verified = await authvora.sessions.verifyAccess(token)
+  if (!verified.user.isAdmin) throw new AuthvoraError('ADMIN_REQUIRED', 'Admin access is required.')
+  if (path === '/v1/webhooks/deliver') {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.webhooks.deliverDue(), 200)
+  }
+  if (path === '/v1/webhooks/endpoints') {
+    if (method === 'GET') return json(await authvora.webhooks.listEndpoints(), 200)
+    if (method === 'POST') {
+      const data = record(body)
+      return json(await authvora.webhooks.upsertEndpoint({ url: data.url, events: data.events, enabled: data.enabled }), 201)
+    }
+    return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  }
+  const match = /^\/v1\/webhooks\/endpoints\/([^/]+)$/.exec(path)
+  if (!match) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+  const id = decodePart(match[1] ?? '')
+  if (method === 'PATCH') {
+    const data = record(body)
+    const patch: { id: string; url?: unknown; events?: unknown; enabled?: unknown } = { id }
+    if ('url' in data) patch.url = data.url
+    if ('events' in data) patch.events = data.events
+    if ('enabled' in data) patch.enabled = data.enabled
+    return json(await authvora.webhooks.upsertEndpoint(patch), 200)
+  }
+  if (method === 'DELETE') return json(await authvora.webhooks.deleteEndpoint(id), 200)
+  return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
 }
 
 async function adminHttp(authvora: Authvora, request: Request, path: string): Promise<Response> {

@@ -55,6 +55,10 @@ const HTTP_STATUS: Record<string, number> = {
   METHOD_NOT_ALLOWED: 405,
   NOT_IMPLEMENTED: 501,
   FEATURE_DISABLED: 404,
+  WEBHOOK_URL_REJECTED: 400,
+  WEBHOOK_NOT_FOUND: 404,
+  WEBHOOK_KEY_MISSING: 500,
+  WEBHOOK_KEY_WEAK: 500,
   EMAIL_NOT_VERIFIED_LOCKOUT: 403,
   RESEND_COOLDOWN: 429,
   INVALID_VERIFICATION_TOKEN: 400,
@@ -102,6 +106,7 @@ export function redactMessage(error: unknown): string {
     .replace(/avs_[0-9a-f]{64}/gi, 'avs_redacted')
     .replace(/avr_[0-9a-f]{64}/gi, 'avr_redacted')
     .replace(/avm_[0-9a-f]{64}/gi, 'avm_redacted')
+    .replace(/awhsec_[0-9a-f]{64}/gi, 'awhsec_redacted')
 }
 
 export function sanitizeDbError(error: unknown, code = 'DATABASE_UNREACHABLE'): AuthvoraError {
