@@ -1,6 +1,6 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, and tenancy are the methods below. MCP is not part of this surface yet. `toPayvoraAuthenticate` is exported from the same module.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, and admin user search are the methods below. MCP is not part of this surface yet. `toPayvoraAuthenticate` is exported from the same module.
 
 `createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code.
 
@@ -30,6 +30,10 @@ Returns the user, including disabled users, or `null`.
 
 `input`: `userId`, `currentPassword`, `newPassword`. Replaces the active bcrypt hash, keeps the configured inactive history, and revokes every session for that user.
 
+### `users.disable(userId, context?)`, `users.blacklist(userId, context?)`, `users.softDelete(userId, context?)`, `users.hardDelete(userId, context?)`, `users.exportGdpr(userId)`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `account-lifecycle` is enabled. See [Account lifecycle](../agents/account-lifecycle.md).
+
 ## `sessions`
 
 ### `sessions.refresh(refreshToken, context?)`
@@ -52,13 +56,15 @@ Host-process only. Mints a session for `userId` without checking a password. Opt
 
 ### `sessions.listForUser(userId)`
 
-Session metadata: id, expiry, disabled, revokedAt, ip, userAgent, label, timestamps. No token hashes.
+Session metadata: id, expiry, disabled, revokedAt, ip, userAgent, label, timestamps. No token hashes. `GET /v1/sessions` returns `{ currentSessionId, sessions }` and sets `current: true` on the caller's session.
 
-### `sessions.revoke(sessionId)`
+### `sessions.revoke(sessionId, context?)`
 
-### `sessions.revokeAllForUser(userId)`
+Revokes one session. `DELETE /v1/sessions/:id` revokes a session only when it belongs to the caller. Another user's session is `NOT_FOUND`.
 
-HTTP list and delete routes are not mounted yet. These methods are for the host process.
+### `sessions.revokeAllForUser(userId, options?, context?)`
+
+`options.exceptSessionId` leaves that session. `DELETE /v1/sessions` leaves the current session. `?all=true` or `?all=1` includes it. Cookie and `both` deletes require `X-Authvora-CSRF`.
 
 ## `email`
 
@@ -141,6 +147,18 @@ Present on every instance. Calls throw `FEATURE_DISABLED` until `tenancy` is ena
 `list(accessToken)` returns `{ tenants }`. `create(accessToken, { name }, context?)` returns `{ tenant }`. `get` and `rename` return `{ tenant, role, isFounder, canInviteMembers }`. `members` returns `{ members, invites }`. `setRole` returns `{ member }`. `removeMember` returns `{ ok: true }`. `invite` and `resendInvite` return `{ invite, token }`. `revokeInvite` returns `{ ok: true }`. `acceptInvite(accessToken, token, context?)` and `transferFounder(accessToken, tenantId, { userId }, context?)` return tenant access.
 
 `toPayvoraAuthenticate({ user, tenantId, role, isFounder })` returns `{ accountId, isOwner, isAdmin }`. `accountId` is `tenantId`. `isOwner` is true for an owner or the founder. `isAdmin` is `user.isAdmin`. A blank `tenantId` throws `INVALID_INPUT`.
+
+## `apiKeys`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `tenant-api-keys` is enabled. That feature also requires `tenancy`. See [Tenant API keys](../agents/tenant-api-keys.md).
+
+`rotate(accessToken, tenantId, context?)` returns the metadata plus `apiKey` once. `getMeta(accessToken, tenantId)` returns `{ hasKey, prefix, createdAt, rotatedAt }`. `verify(raw)` returns `{ tenantId, founderUserId }`.
+
+## `admin`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `admin-users` is enabled. See [Admin users](../agents/admin-users.md).
+
+`admin.users.search(accessToken, { q, cursor, limit })` returns `{ users, nextCursor }`. `admin.users.get(accessToken, userId)` returns one user. A caller who is not a platform admin receives `ADMIN_REQUIRED`.
 
 ## Issued session
 

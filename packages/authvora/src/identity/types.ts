@@ -120,6 +120,10 @@ export type AuthvoraEventName =
   | 'invite.accepted'
   | 'invite.revoked'
   | 'invite.expired'
+  | 'api_key.rotated'
+  | 'user.disabled'
+  | 'user.soft_deleted'
+  | 'user.hard_deleted'
 
 export interface AuthvoraEvent {
   schemaVersion: 1
@@ -174,6 +178,7 @@ export interface AuthvoraHooks {
   onInviteAccepted?: (input: { tenantId: string; userId: string; role: TenantRole; inviteId: string }) => Promise<void> | void
   onMemberRemoved?: (input: { tenantId: string; userId: string }) => Promise<void> | void
   onFounderTransferred?: (input: { tenantId: string; fromUserId: string; toUserId: string }) => Promise<void> | void
+  onUserDeleted?: (input: { user: AuthvoraUser; mode: 'soft' | 'hard' }) => Promise<void> | void
   canInviteMembers?: (tenantId: string, actor: TenantActor) => Promise<boolean> | boolean
   resolveActiveTenant?: (user: AuthvoraUser, preferredId: string | null) => Promise<string | null | void> | string | null | void
 }

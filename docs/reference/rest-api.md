@@ -1,6 +1,6 @@
 # REST API
 
-`createAuthvoraHandler` mounts these routes. Email, password, passkey, TOTP, email OTP, and tenancy routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. MCP is not mounted yet.
+`createAuthvoraHandler` mounts these routes. Email, password, passkey, TOTP, email OTP, tenancy, tenant API key, export, and admin routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. MCP is not mounted yet.
 
 | Method | Path | Auth | Success |
 | --- | --- | --- | --- |
@@ -45,6 +45,14 @@
 | `POST` | `/v1/tenants/:id/invites/:inviteId/revoke` | Access token | 200 `{ ok: true }` |
 | `POST` | `/v1/invites/:token/accept` | Access token | 200 tenant access |
 | `POST` | `/v1/tenants/:id/transfer-founder` | Access token | 200 tenant access |
+| `GET` | `/v1/sessions` | Access token | 200 `{ currentSessionId, sessions }` |
+| `DELETE` | `/v1/sessions` | Access token | 200 `{ revoked }`. Leaves the current session unless `all=true` or `all=1` |
+| `DELETE` | `/v1/sessions/:id` | Access token | 200 `{ revoked }`. Another user's session is `NOT_FOUND` |
+| `POST` | `/v1/tenants/:id/api-keys/rotate` | Access token | 200 metadata plus `apiKey` once. Requires `tenant-api-keys` |
+| `GET` | `/v1/tenants/:id/api-keys` | Access token | 200 `{ hasKey, prefix, createdAt, rotatedAt }`. Requires `tenant-api-keys` |
+| `GET` | `/v1/me/export` | Access token | 200 `{ user, sessions, identities }`. Requires `account-lifecycle` |
+| `GET` | `/v1/admin/users` | Access token | 200 `{ users, nextCursor }`. Requires `admin-users` and `isAdmin` |
+| `GET` | `/v1/admin/users/:id` | Access token | 200 user. Requires `admin-users` and `isAdmin` |
 
 Confirm takes `{ token }`. Resend uses the same access token as `PATCH /v1/me`. Request-reset takes `{ email }`. Reset takes `{ token, password }`. When the feature is off, these four routes return `FEATURE_DISABLED` (404). With `email-verification` on, `POST /v1/verify` also returns `emailVerificationLockout` and `emailVerificationHoursRemaining`. Verify stays 200 after the grace window.
 
@@ -58,6 +66,6 @@ Cookie mode reads only the cookies named by `cookies.accessName` and `cookies.re
 
 Cookie and `both` mutations require `X-Authvora-CSRF` unless that exception applies. Failure is `CSRF_FAILED`. `GET` does not require it. `POST /v1/oauth/:provider/callback` does not either, because Apple sends `form_post` from another site and the OAuth state is the CSRF token. Exchange and unlink still require the header. See [OAuth](../agents/oauth.md).
 
-Responses send `content-type: application/json` and `cache-control: no-store`. Errors are `{ code, message }`. `MFA_REQUIRED` also returns `mfaToken`, `totpRequired`, and `enrollmentRequired`. See [Errors](errors.md). Passkey, TOTP, email OTP, and tenancy mutations follow the same CSRF rule as the other mutations. `GET /v1/passkeys` and `GET /v1/tenants` do not. Tenant routes are in [Tenancy](../agents/tenancy.md).
+Responses send `content-type: application/json` and `cache-control: no-store`. Errors are `{ code, message }`. `MFA_REQUIRED` also returns `mfaToken`, `totpRequired`, and `enrollmentRequired`. See [Errors](errors.md). Passkey, TOTP, email OTP, tenancy, session delete, and API key rotate follow the same CSRF rule as the other mutations. `GET /v1/passkeys`, `GET /v1/tenants`, `GET /v1/sessions`, `GET /v1/me/export`, and `GET /v1/admin/users` do not. Tenant routes are in [Tenancy](../agents/tenancy.md). API keys, export, and admin search are in [Tenant API keys](../agents/tenant-api-keys.md), [Account lifecycle](../agents/account-lifecycle.md), and [Admin users](../agents/admin-users.md).
 
 The handler does not issue CORS headers. The host does.

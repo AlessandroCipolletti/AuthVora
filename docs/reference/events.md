@@ -8,7 +8,7 @@
 | `user.updated` | Profile committed | `fields` |
 | `session.created` | Signup, login, OAuth exchange, email confirm, or `sessions.create` | `sessionId` |
 | `session.refreshed` | Refresh rotated | `sessionId` |
-| `session.revoked` | Logout, refresh reuse, revoke, password change, or password reset | `sessionId` when one session, `reason` |
+| `session.revoked` | Logout, refresh reuse, revoke, password change, password reset, disable, blacklist, or soft delete | `sessionId` when one session, `reason` |
 | `password.changed` | Password change or a successful reset | — |
 | `email.verified` | First successful email confirm | — |
 | `password.reset_requested` | A reset link was stored for an account | — |
@@ -33,8 +33,12 @@
 | `invite.accepted` | An invite was accepted | `tenantId`, `inviteId`, `email`, `targetUserId` |
 | `invite.revoked` | An invite was revoked | `tenantId`, `inviteId`, `email` |
 | `invite.expired` | A pending invite passed its 48-hour lifetime | `tenantId`, `inviteId`, `email` |
+| `api_key.rotated` | A tenant key was created or replaced | `tenantId` |
+| `user.disabled` | `users.disable` set the disabled flag | — |
+| `user.soft_deleted` | `users.softDelete` set `deletedAt` | — |
+| `user.hard_deleted` | `users.hardDelete` removed the AuthVora rows | — |
 
-`reason` is `logout`, `refresh_reuse`, `revoke`, `revoke_all`, `password_changed`, `password_reset`, or `resend`. `password.reset_requested` and `email.verified` are emitted only when those features are enabled. Tenancy events are emitted only when `tenancy` is enabled. The payloads do not include verification tokens, reset tokens, email OTP codes, TOTP secrets, recovery codes, invite tokens, or `mfaToken` values. A primary login that still needs TOTP emits `mfa.challenged` and does not emit `session.created` until verify or enroll confirm.
+`reason` on `session.revoked` is `logout`, `refresh_reuse`, `revoke`, `revoke_all`, `revoke_others`, `password_changed`, `password_reset`, `disabled`, `blacklist`, or `soft_deleted`. `member.role_changed` may set `reason` to `founder_transfer`. Invite events may set `reason` to `resend` or `not_allowed`. `password.reset_requested` and `email.verified` are emitted only when those features are enabled. Tenancy events are emitted only when `tenancy` is enabled. `api_key.rotated` requires `tenant-api-keys`. The account events require `account-lifecycle`. `user.hard_deleted` is delivered to `onEvent` and is not stored in `authvora_audit_logs`. The payloads do not include verification tokens, reset tokens, email OTP codes, TOTP secrets, recovery codes, invite tokens, API key secrets, or `mfaToken` values. A primary login that still needs TOTP emits `mfa.challenged` and does not emit `session.created` until verify or enroll confirm.
 
 `provider` is `google`, `facebook`, `github`, or `apple`. OAuth events do not include the provider subject or tokens.
 

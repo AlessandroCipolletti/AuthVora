@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, and tenancy are implemented. MCP is not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md).
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, and admin user search are implemented. MCP is not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -54,21 +54,22 @@ JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, and opt
 
 Refresh rotates the refresh token. Presenting a refresh token that was already rotated revokes that session. Logout revokes the session for an unexpired access token whose hash is stored, or for an unexpired refresh token for that session. An expired token does not revoke. HTTP logout tries both tokens, then clears cookies. `users.changePassword` checks the current password, keeps the active hash plus a history (default 5 inactive), and revokes every session for that user.
 
-`sessions.listForUser`, `sessions.revoke`, and `sessions.revokeAllForUser` are in-process. `GET /v1/sessions` and `DELETE /v1/sessions` are not mounted yet.
+`GET /v1/sessions` lists the caller's sessions and marks the current one. `DELETE /v1/sessions/:id` revokes one owned session. `DELETE /v1/sessions` revokes the others, and `?all=true` or `?all=1` includes the current session. Cookie and `both` deletes require `X-Authvora-CSRF`. The same methods exist on `sessions` for the host process. `ip` and `userAgent` come from `X-Forwarded-For` and `User-Agent`. `X-Authvora-Session-Label` sets `label`.
 
 ## Hooks
 
 | Hook | When |
 | --- | --- |
 | `onUserCreated` | After a committed signup |
-| `onEvent` | After each committed identity, OAuth, passkey, TOTP, email OTP, or tenancy event |
+| `onEvent` | After each committed identity, OAuth, passkey, TOTP, email OTP, tenancy, API key, or account event |
 | `enrichSession` | After signup, login, refresh, email confirm, or `sessions.create`. Return extra JSON fields. `accessToken`, `refreshToken`, `user`, and `sessionId` stay canonical |
 | `onSessionIssued` | After enrichment, with the response the caller receives |
 | `sendMail` | Verification, the confirmed notice, password reset, email OTP, and optional tenant invites |
 | `onTenantCreated` | After a tenant commit. Requires `tenancy` |
 | `onInviteAccepted` | After an invite creates a membership |
 | `onMemberRemoved` | After a member row is deleted |
-| `onFounderTransferred` | After the founder changes. AuthVora does not call Payvora |
+| `onFounderTransferred` | After the founder changes. The previous founder stays an owner until demoted. AuthVora does not call Payvora |
+| `onUserDeleted` | After soft or hard delete commits. `{ user, mode }` is `soft` or `hard`. Cancel billing here |
 | `canInviteMembers` | Before an invite is stored, and again when it is accepted. Only `true` allows it |
 | `resolveActiveTenant` | While a session is issued or refreshed. Return `null` to clear `tenantId` |
 
@@ -120,4 +121,7 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 - Do not hand-roll Google, Facebook, GitHub, or Apple sign-in. Those features are `tested`.
 - Do not hand-roll passkeys, TOTP, or email OTP. Those features are `tested`.
 - Do not create organization or workspace tables. Use AuthVora tenancy. It is `tested`.
+- Do not store a tenant API secret in the host database. Rotate it with AuthVora. The feature is `tested`.
+- Do not hand-roll account disable, delete, or GDPR export. `account-lifecycle` is `tested`.
+- Do not hand-roll platform-admin user search. `admin-users` is `tested`. It has no billing fields.
 - Do not enable MCP from this page. It is not `tested`.

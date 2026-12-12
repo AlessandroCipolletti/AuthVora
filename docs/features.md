@@ -1,12 +1,12 @@
 # Features
 
-v1 feature ids. The registry is the only assignment of tables, routes, events, config keys, and env keys ([ADR 0006](../adr/0006-feature-selection.md)). **`core` password signup and sessions, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, and `tenancy` are `tested`.** See [capabilities.json](../packages/authvora/capabilities.json) and [ADR 0008](../adr/0008-agent-surface.md).
+v1 feature ids. The registry is the only assignment of tables, routes, events, config keys, and env keys ([ADR 0006](../adr/0006-feature-selection.md)). **`core` password signup and sessions, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, and `admin-users` are `tested`.** See [capabilities.json](../packages/authvora/capabilities.json) and [ADR 0008](../adr/0008-agent-surface.md).
 
-`core` is always on. `authvora migrate` creates its tables. See [Storage and migrations](guides/storage-and-migrations.md). OAuth features share one baseline. `passkeys`, `totp`, `email-otp`, and `tenancy` each have a version 1 baseline. The remaining optional rows still record an empty migration. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
+`core` is always on. `authvora migrate` creates its tables. See [Storage and migrations](guides/storage-and-migrations.md). OAuth features share one baseline. `passkeys`, `totp`, `email-otp`, `tenancy`, and `tenant-api-keys` each have a version 1 baseline. `account-lifecycle` and `admin-users` record an empty baseline because they use columns that already exist. `login-abuse-protection`, `mcp-oauth`, and `webhooks` still record an empty migration. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
 
 | Feature id | Planned role | ADR |
 | --- | --- | --- |
-| `core` | Users, passwords, sessions, open or invite-only signup, terms gate, migrations, feature rows, audit. **Tested** for password signup and sessions. Session list HTTP is not mounted yet | [0004](../adr/0004-session-and-cookies.md), [0006](../adr/0006-feature-selection.md) |
+| `core` | Users, passwords, sessions, open or invite-only signup, terms gate, migrations, feature rows, audit. **Tested** for password signup and sessions. `GET /v1/sessions` and `DELETE /v1/sessions` are mounted | [0004](../adr/0004-session-and-cookies.md), [0006](../adr/0006-feature-selection.md) |
 | `email-verification` | Single-use verification token hashes, grace, and the lockout signal. **Tested.** See [Email verification](agents/email-verification.md) | [0007](../adr/0007-host-hooks.md) |
 | `password-reset` | Single-use reset token hashes. Confirm revokes sessions. **Tested.** See [Password reset](agents/password-reset.md) | [0004](../adr/0004-session-and-cookies.md) |
 | `oauth-google` | Google authorization code. **Tested.** Shared OAuth tables. See [OAuth](agents/oauth.md) | [0005](../adr/0005-oauth-identity.md) |
@@ -17,10 +17,10 @@ v1 feature ids. The registry is the only assignment of tables, routes, events, c
 | `totp` | TOTP enroll, verify, recovery codes. **Tested.** See [TOTP](agents/totp.md) | [0017](../adr/0017-totp.md) |
 | `email-otp` | 6-digit email codes, 5-minute TTL. **Tested.** See [Email OTP](agents/email-otp.md) | [0018](../adr/0018-email-otp.md) |
 | `tenancy` | Tenants, members, hashed invites, member audit. **Tested.** See [Tenancy](agents/tenancy.md) | [0003](../adr/0003-tenant-naming.md) |
-| `tenant-api-keys` | One key per tenant, hash and prefix | [0021](../adr/0021-threat-model.md) |
-| `account-lifecycle` | Disable, delete, blacklist, GDPR export | [0004](../adr/0004-session-and-cookies.md) |
+| `tenant-api-keys` | One key per tenant, hash and prefix. **Tested.** See [Tenant API keys](agents/tenant-api-keys.md) | [0021](../adr/0021-threat-model.md) |
+| `account-lifecycle` | Disable, delete, blacklist, GDPR export. **Tested.** See [Account lifecycle](agents/account-lifecycle.md) | [0004](../adr/0004-session-and-cookies.md) |
 | `login-abuse-protection` | Database attempt counters | [0011](../adr/0011-login-abuse.md) |
-| `admin-users` | Platform-admin user search | [0006](../adr/0006-feature-selection.md) |
+| `admin-users` | Platform-admin user search. **Tested.** See [Admin users](agents/admin-users.md) | [0006](../adr/0006-feature-selection.md) |
 | `mcp-oauth` | MCP OAuth authorization server | [0019](../adr/0019-mcp-oauth.md) |
 | `webhooks` | Signed HTTP delivery, database outbox | [0014](../adr/0014-events-and-webhooks.md) |
 

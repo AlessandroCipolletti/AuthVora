@@ -392,6 +392,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     config: [],
     env: [],
     capabilities: ['tenant-api-keys'],
+    docs: 'docs/agents/tenant-api-keys.md',
   }),
   'account-lifecycle': feature({
     id: 'account-lifecycle',
@@ -403,6 +404,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     config: [],
     env: [],
     capabilities: ['account-lifecycle'],
+    docs: 'docs/agents/account-lifecycle.md',
   }),
   'login-abuse-protection': feature({
     id: 'login-abuse-protection',
@@ -425,6 +427,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     config: [],
     env: [],
     capabilities: ['admin-users'],
+    docs: 'docs/agents/admin-users.md',
   }),
   'mcp-oauth': feature({
     id: 'mcp-oauth',

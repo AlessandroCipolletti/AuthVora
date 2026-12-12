@@ -307,3 +307,21 @@ CREATE INDEX IF NOT EXISTS idx_authvora_tenant_member_audit_tenant ON authvora_t
 export function tenancySchemaSql(dialect: SchemaDialect): string {
   return dialectSql(TENANCY_SCHEMA_SQL, dialect)
 }
+
+/** One key per tenant. The secret is a SHA-256 hash. The prefix is the lookup handle. */
+export const TENANT_API_KEYS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_tenant_api_keys (
+  id VARCHAR(128) PRIMARY KEY,
+  tenant_id VARCHAR(128) NOT NULL UNIQUE,
+  prefix VARCHAR(32) NOT NULL,
+  secret_hash VARCHAR(128) NOT NULL,
+  created_at TEXT NOT NULL,
+  rotated_at TEXT NOT NULL,
+  FOREIGN KEY (tenant_id) REFERENCES authvora_tenants (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_tenant_api_keys_prefix ON authvora_tenant_api_keys (prefix);
+`
+
+export function tenantApiKeysSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(TENANT_API_KEYS_SCHEMA_SQL, dialect)
+}

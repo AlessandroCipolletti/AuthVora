@@ -31,6 +31,9 @@ const HTTP_STATUS: Record<string, number> = {
   EMAIL_OTP_EXPIRED: 400,
   TENANT_NOT_FOUND: 404,
   TENANT_FORBIDDEN: 403,
+  INVALID_API_KEY: 401,
+  ADMIN_REQUIRED: 403,
+  USER_NOT_FOUND: 404,
   INVITE_INVALID: 400,
   INVITE_EXPIRED: 400,
   INVITE_EMAIL_MISMATCH: 403,
@@ -87,7 +90,9 @@ export function notImplemented(api: string): never {
 
 export function redactMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : 'Command failed'
-  return message.replace(/([a-z][a-z0-9+.-]*:\/\/)[^@\s/]+@/gi, '$1redacted@')
+  return message
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^@\s/]+@/gi, '$1redacted@')
+    .replace(/avk_[0-9a-f]{64}/gi, 'avk_redacted')
 }
 
 export function sanitizeDbError(error: unknown, code = 'DATABASE_UNREACHABLE'): AuthvoraError {

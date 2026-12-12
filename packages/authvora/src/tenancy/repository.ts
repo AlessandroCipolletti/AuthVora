@@ -75,6 +75,26 @@ export class TenancyRepository {
     return row ? mapTenant(row) : undefined
   }
 
+  async listFounded(userId: string): Promise<Tenant[]> {
+    const rows = await this.store.db.all<TenantRow>(
+      'SELECT id, founder_user_id, name, created_at, updated_at FROM authvora_tenants WHERE founder_user_id = ? ORDER BY created_at ASC',
+      [userId],
+    )
+    return rows.map((row) => mapTenant(row))
+  }
+
+  async countOtherMembers(tenantId: string, userId: string): Promise<number> {
+    const row = await this.store.db.get<{ n: number | string }>('SELECT COUNT(*) AS n FROM authvora_tenant_members WHERE tenant_id = ? AND user_id <> ?', [
+      tenantId,
+      userId,
+    ])
+    return Number(row?.n ?? 0)
+  }
+
+  async deleteTenant(id: string): Promise<void> {
+    await this.store.db.run('DELETE FROM authvora_tenants WHERE id = ?', [id])
+  }
+
   async insertMember(member: MembershipRecord): Promise<void> {
     await this.store.db.run(
       'INSERT INTO authvora_tenant_members (id, tenant_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',

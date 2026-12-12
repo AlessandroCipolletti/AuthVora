@@ -55,6 +55,21 @@
       "id": "tenancy",
       "status": "tested",
       "tests": ["tenancy.test.js"]
+    },
+    {
+      "id": "tenant-api-keys",
+      "status": "tested",
+      "tests": ["lifecycle.test.js"]
+    },
+    {
+      "id": "account-lifecycle",
+      "status": "tested",
+      "tests": ["lifecycle.test.js"]
+    },
+    {
+      "id": "admin-users",
+      "status": "tested",
+      "tests": ["lifecycle.test.js"]
     }
   ]
 }

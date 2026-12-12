@@ -9,7 +9,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `LEGAL_ACCEPTANCE_REQUIRED` | 400 | `requireAcceptedTerms` is true and `acceptedTermsAndPrivacy` is not true |
 | `EMAIL_IN_USE` | 409 | Signup email is already registered. Comparison is case-insensitive |
 | `INVALID_CREDENTIALS` | 401 | Login email or password is wrong, including a disabled account with the wrong password. `changePassword` uses this code when the current password is wrong. Login uses one message for unknown email and wrong password |
-| `ACCOUNT_DISABLED` | 403 | Correct password, or a still-valid token, for a disabled, deleted, or blacklisted user |
+| `ACCOUNT_DISABLED` | 403 | Correct password, a still-valid token, or a matching tenant API key whose current founder is disabled, deleted, or blacklisted |
 | `SESSION_EXPIRED` | 401 | Missing, unsigned, expired, or wrong-use token |
 | `SESSION_REVOKED` | 401 | Logged out, reused after rotation, or otherwise revoked |
 | `LOGIN_METHOD_DISABLED` | 403 | The method is not listed, or an OAuth provider is listed without credentials |
@@ -20,10 +20,13 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `JWT_SECRET_WEAK` | 500 | Secret is short, low-entropy, or a known placeholder outside test mode |
 | `MIGRATIONS_PENDING` | 503 | Identity method used before `migrate` |
 | `INVALID_CONFIG` | 500 | Auth mode, TTL, bcrypt cost, or cookie settings are invalid. bcrypt cost below 12 is invalid outside test mode |
-| `NOT_FOUND` | 404 | HTTP path is not mounted |
+| `NOT_FOUND` | 404 | HTTP path is not mounted, or the session id is not one the caller can revoke |
+| `INVALID_API_KEY` | 401 | Tenant API key is missing, malformed, or does not match the stored hash |
+| `ADMIN_REQUIRED` | 403 | The caller is signed in and `isAdmin` is false |
+| `USER_NOT_FOUND` | 404 | Admin get was asked for an unknown user id |
 | `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
 | `NOT_IMPLEMENTED` | 501 | MCP and other unfinished entry points |
-| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, or tenancy was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
+| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, tenancy, tenant API keys, account lifecycle, or admin search was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
 | `EMAIL_NOT_VERIFIED_LOCKOUT` | 403 | `assertEmailVerificationUnlocked` saw an unverified user past the grace window. Verify itself does not throw this |
 | `RESEND_COOLDOWN` | 429 | Verification mail was sent too recently. `retryAfterSeconds` is on the error and the HTTP body, and HTTP sets `Retry-After` |
 | `INVALID_VERIFICATION_TOKEN` | 400 | Confirm token is missing, unknown, expired, or already used |

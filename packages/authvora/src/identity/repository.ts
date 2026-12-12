@@ -364,12 +364,70 @@ export class IdentityRepository {
     return result.changes === 1
   }
 
-  async revokeAllForUser(userId: string, revokedAt: string): Promise<number> {
+  async revokeAllForUser(userId: string, revokedAt: string, exceptSessionId?: string | null): Promise<number> {
+    if (exceptSessionId) {
+      const result = await this.store.db.run(
+        'UPDATE authvora_sessions SET disabled = 1, revoked_at = ? WHERE user_id = ? AND disabled = 0 AND id <> ?',
+        [revokedAt, userId, exceptSessionId],
+      )
+      return result.changes
+    }
     const result = await this.store.db.run(
       'UPDATE authvora_sessions SET disabled = 1, revoked_at = ? WHERE user_id = ? AND disabled = 0',
       [revokedAt, userId],
     )
     return result.changes
+  }
+
+  async markDisabled(userId: string, updatedAt: string): Promise<boolean> {
+    const result = await this.store.db.run('UPDATE authvora_users SET disabled = 1, updated_at = ? WHERE id = ? AND disabled = 0', [updatedAt, userId])
+    return result.changes === 1
+  }
+
+  async markBlacklisted(userId: string, updatedAt: string): Promise<boolean> {
+    const result = await this.store.db.run('UPDATE authvora_users SET blacklisted = 1, updated_at = ? WHERE id = ? AND blacklisted = 0', [updatedAt, userId])
+    return result.changes === 1
+  }
+
+  async markSoftDeleted(userId: string, deletedAt: string): Promise<boolean> {
+    const result = await this.store.db.run(
+      'UPDATE authvora_users SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+      [deletedAt, deletedAt, userId],
+    )
+    return result.changes === 1
+  }
+
+  async deleteUser(id: string): Promise<boolean> {
+    const result = await this.store.db.run('DELETE FROM authvora_users WHERE id = ?', [id])
+    return result.changes === 1
+  }
+
+  async deleteAuditForUser(userId: string): Promise<void> {
+    await this.store.db.run('DELETE FROM authvora_audit_logs WHERE actor_user_id = ?', [userId])
+  }
+
+  async searchUsers(pattern: string, limit: number, cursor: { createdAt: string; id: string } | null): Promise<AuthvoraUser[]> {
+    const params: unknown[] = [pattern, pattern, pattern, pattern]
+    let cursorSql = ''
+    if (cursor) {
+      cursorSql = 'AND (created_at < ? OR (created_at = ? AND id < ?))'
+      params.push(cursor.createdAt, cursor.createdAt, cursor.id)
+    }
+    params.push(limit)
+    const rows = await this.store.db.all<UserRow>(
+      `SELECT * FROM authvora_users
+       WHERE (
+         LOWER(email) LIKE ? ESCAPE '!'
+         OR LOWER(COALESCE(first_name, '')) LIKE ? ESCAPE '!'
+         OR LOWER(COALESCE(last_name, '')) LIKE ? ESCAPE '!'
+         OR LOWER(id) LIKE ? ESCAPE '!'
+       )
+       ${cursorSql}
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?`,
+      params,
+    )
+    return rows.map((row) => mapUser(row))
   }
 
   async listForUser(userId: string): Promise<SessionSummary[]> {

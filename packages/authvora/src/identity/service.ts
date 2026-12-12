@@ -541,7 +541,7 @@ export class IdentityService {
     return this.repo.listForUser(userId)
   }
 
-  async revoke(sessionId: string): Promise<{ revoked: boolean }> {
+  async revoke(sessionId: string, context: RequestContext = {}): Promise<{ revoked: boolean }> {
     if (typeof sessionId !== 'string' || sessionId.trim() === '') return { revoked: false }
     const events: AuthvoraEvent[] = []
     let revoked = false
@@ -555,7 +555,7 @@ export class IdentityService {
           sessionId: session.id,
           reason: 'revoke',
         })
-        await this.repo.audit(event)
+        await this.repo.audit(event, context)
         events.push(event)
       })
     } catch (error) {
@@ -565,17 +565,27 @@ export class IdentityService {
     return { revoked }
   }
 
-  async revokeAllForUser(userId: string): Promise<{ revoked: number }> {
+  async revokeForUser(userId: string, sessionId: string, context: RequestContext = {}): Promise<{ revoked: boolean }> {
+    const id = typeof sessionId === 'string' ? sessionId.trim() : ''
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new AuthvoraError('NOT_FOUND', 'Session not found.')
+    const session = await this.repo.findSession(id)
+    if (!session || session.userId !== userId) throw new AuthvoraError('NOT_FOUND', 'Session not found.')
+    if (session.disabled) return { revoked: false }
+    return this.revoke(session.id, context)
+  }
+
+  async revokeAllForUser(userId: string, options?: { exceptSessionId?: string }, context: RequestContext = {}): Promise<{ revoked: number }> {
     if (typeof userId !== 'string' || userId.trim() === '') return { revoked: 0 }
+    const except = options?.exceptSessionId?.trim() || null
     const events: AuthvoraEvent[] = []
     let revoked = 0
     try {
       await this.repo.transaction(async () => {
         const iso = this.config.now().toISOString()
-        revoked = await this.repo.revokeAllForUser(userId, iso)
+        revoked = await this.repo.revokeAllForUser(userId, iso, except)
         if (revoked === 0) return
-        const event = this.#event('session.revoked', userId, iso, { reason: 'revoke_all' })
-        await this.repo.audit(event)
+        const event = this.#event('session.revoked', userId, iso, { reason: except ? 'revoke_others' : 'revoke_all' })
+        await this.repo.audit(event, context)
         events.push(event)
       })
     } catch (error) {

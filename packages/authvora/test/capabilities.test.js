@@ -14,6 +14,9 @@ const ALLOWED = {
   totp: ['totp.test.js'],
   'email-otp': ['email-otp.test.js'],
   tenancy: ['tenancy.test.js'],
+  'tenant-api-keys': ['lifecycle.test.js'],
+  'account-lifecycle': ['lifecycle.test.js'],
+  'admin-users': ['lifecycle.test.js'],
 }
 
 test('tested capabilities match the allowlist and the agent copy', () => {

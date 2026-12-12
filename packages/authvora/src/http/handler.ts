@@ -1,4 +1,5 @@
 import { AuthvoraError, isAuthvoraError } from '../errors.js'
+import type { FeatureId } from '../features/registry.js'
 import { readCookie, serializeCookie, type CookieAttributes } from '../identity/cookies.js'
 import type { IssuedSession, RequestContext, UpdateProfileInput } from '../identity/types.js'
 import { isOAuthProviderId, type OAuthCallbackResult } from '../oauth/types.js'
@@ -60,6 +61,15 @@ async function route(
   }
   if (path.startsWith('/v1/tenants') || path.startsWith('/v1/invites')) {
     return tenantHttp(options, authvora, request, path, body)
+  }
+  if (path === '/v1/sessions' || path.startsWith('/v1/sessions/')) {
+    return sessionHttp(options, authvora, request, path, body)
+  }
+  if (path === '/v1/me/export') {
+    return exportHttp(authvora, request, body)
+  }
+  if (path === '/v1/admin/users' || path.startsWith('/v1/admin/users/')) {
+    return adminHttp(authvora, request, path)
   }
   const expected = ROUTES[path]
   if (!expected) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
@@ -188,7 +198,7 @@ function secureNow(request: Request, options: AuthvoraHandlerOptions, transport:
   return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https'
 }
 
-function requireFeature(authvora: Authvora, id: 'email-verification' | 'password-reset' | 'tenancy'): void {
+function requireFeature(authvora: Authvora, id: FeatureId): void {
   if (!authvora.features.selected.includes(id)) throw new AuthvoraError('FEATURE_DISABLED', `Feature ${id} is not enabled.`)
 }
 
@@ -450,6 +460,17 @@ async function tenantHttp(
     if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
     return json(await authvora.tenants.invite(token, decodePart(invites[1] ?? ''), record(body), context), 201)
   }
+  const apiKey = /^\/v1\/tenants\/([^/]+)\/api-keys(\/rotate)?$/.exec(path)
+  if (apiKey) {
+    requireFeature(authvora, 'tenant-api-keys')
+    const tenantId = decodePart(apiKey[1] ?? '')
+    if (apiKey[2] === '/rotate') {
+      if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+      return json(await authvora.apiKeys.rotate(token, tenantId, context), 200)
+    }
+    if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.apiKeys.getMeta(token, tenantId), 200)
+  }
   const tenant = /^\/v1\/tenants\/([^/]+)$/.exec(path)
   if (tenant) {
     const tenantId = decodePart(tenant[1] ?? '')
@@ -458,6 +479,81 @@ async function tenantHttp(
     return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
   }
   return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+}
+
+async function sessionHttp(
+  options: AuthvoraHandlerOptions,
+  authvora: Authvora,
+  request: Request,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  const method = request.method.toUpperCase()
+  const transport = authvora.transport()
+  if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
+  const context = requestContext(request)
+  const token = accessToken(request, body, transport)
+  if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+  const verified = await authvora.sessions.verifyAccess(token)
+  if (path === '/v1/sessions') {
+    if (method === 'GET') {
+      const sessions = await authvora.sessions.listForUser(verified.user.id)
+      return json(
+        {
+          currentSessionId: verified.sessionId,
+          sessions: sessions.map((session) => ({ ...session, current: session.id === verified.sessionId })),
+        },
+        200,
+      )
+    }
+    if (method === 'DELETE') {
+      const all = new URL(request.url).searchParams.get('all')
+      const includeCurrent = all === 'true' || all === '1'
+      const result = await authvora.sessions.revokeAllForUser(
+        verified.user.id,
+        includeCurrent ? undefined : { exceptSessionId: verified.sessionId },
+        context,
+      )
+      return json(result, 200)
+    }
+    return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  }
+  const match = /^\/v1\/sessions\/([^/]+)$/.exec(path)
+  if (!match) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+  if (method !== 'DELETE') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  return json(await authvora.sessions.revokeForUser(verified.user.id, decodePart(match[1] ?? ''), context), 200)
+}
+
+async function exportHttp(authvora: Authvora, request: Request, body: unknown): Promise<Response> {
+  requireFeature(authvora, 'account-lifecycle')
+  const method = request.method.toUpperCase()
+  if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  const token = accessToken(request, body, authvora.transport())
+  if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+  const verified = await authvora.sessions.verifyAccess(token)
+  return json(await authvora.users.exportGdpr(verified.user.id), 200)
+}
+
+async function adminHttp(authvora: Authvora, request: Request, path: string): Promise<Response> {
+  requireFeature(authvora, 'admin-users')
+  const method = request.method.toUpperCase()
+  if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  const token = accessToken(request, undefined, authvora.transport())
+  if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+  if (path === '/v1/admin/users') {
+    const query = new URL(request.url).searchParams
+    return json(
+      await authvora.admin.users.search(token, {
+        q: query.get('q') ?? '',
+        cursor: query.get('cursor'),
+        limit: query.get('limit'),
+      }),
+      200,
+    )
+  }
+  const match = /^\/v1\/admin\/users\/([^/]+)$/.exec(path)
+  if (!match) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+  return json(await authvora.admin.users.get(token, decodePart(match[1] ?? '')), 200)
 }
 
 function decodePart(value: string): string {

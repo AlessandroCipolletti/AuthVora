@@ -36,7 +36,7 @@ The invite token is 32 bytes, returned once in the HTTP body. The database store
 
 ## Founder
 
-`POST /v1/tenants/:id/transfer-founder` with `{ userId }` moves `founderUserId`. Only the current founder can call it. The target must already be another member and becomes an owner. The previous founder stays a member. `onFounderTransferred` runs after commit. This method does not call Payvora. The host may update billing in that hook.
+`POST /v1/tenants/:id/transfer-founder` with `{ userId }` moves `founderUserId`. Only the current founder can call it. The target must already be another member and becomes an owner. The previous founder stays in the tenant as an owner until someone demotes them. `onFounderTransferred` runs after commit. This method does not call Payvora. The host may update billing in that hook.
 
 ## Payvora
 

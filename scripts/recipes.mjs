@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { createAuthvoraHandler } from 'authvora/http'
 import { createAuthvora } from 'authvora/server'
 import { createFakeMailer, createFakeOAuth, createFakeWebAuthn, totpCode } from 'authvora/testing'
@@ -469,6 +473,139 @@ async function inviteMember() {
   }
 }
 
+async function apiKeyAndExport() {
+  const auth = createAuthvora(base({ features: ['tenancy', 'tenant-api-keys', 'account-lifecycle'] }))
+  try {
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const signup = await handler(
+      new Request('http://127.0.0.1/v1/signup', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'user-agent': 'RecipeAgent/1',
+          'x-forwarded-for': '203.0.113.8',
+        },
+        body: JSON.stringify({
+          email: 'ada@example.com',
+          password: 'Password1',
+          acceptedTermsAndPrivacy: true,
+        }),
+      }),
+    )
+    if (signup.status !== 201) throw new Error('signup')
+    const created = await signup.json()
+    const sessions = await handler(
+      new Request('http://127.0.0.1/v1/sessions', {
+        headers: { authorization: `Bearer ${created.accessToken}` },
+      }),
+    )
+    if (sessions.status !== 200) throw new Error('sessions')
+    const listed = await sessions.json()
+    const current = listed.sessions.find((row) => row.id === created.sessionId)
+    if (listed.currentSessionId !== created.sessionId || current?.ip !== '203.0.113.8' || current?.userAgent !== 'RecipeAgent/1') {
+      throw new Error('sessions')
+    }
+    const rotated = await handler(
+      new Request(`http://127.0.0.1/v1/tenants/${created.tenantId}/api-keys/rotate`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${created.accessToken}`, 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    )
+    if (rotated.status !== 200) throw new Error('rotate')
+    const key = await rotated.json()
+    if (!key.apiKey?.startsWith('avk_') || key.prefix !== key.apiKey.slice(0, 12)) throw new Error('rotate')
+    const verified = await auth.apiKeys.verify(key.apiKey)
+    if (verified.tenantId !== created.tenantId || verified.founderUserId !== created.user.id) throw new Error('verify')
+    let invalid = false
+    try {
+      await auth.apiKeys.verify(`avk_${'ab'.repeat(32)}`)
+    } catch (error) {
+      invalid = error?.code === 'INVALID_API_KEY'
+    }
+    if (!invalid) throw new Error('invalid')
+    const meta = await handler(
+      new Request(`http://127.0.0.1/v1/tenants/${created.tenantId}/api-keys`, {
+        headers: { authorization: `Bearer ${created.accessToken}` },
+      }),
+    )
+    const summary = await meta.json()
+    if (summary.apiKey || summary.prefix !== key.prefix) throw new Error('meta')
+    const exported = await handler(
+      new Request('http://127.0.0.1/v1/me/export', {
+        headers: { authorization: `Bearer ${created.accessToken}` },
+      }),
+    )
+    if (exported.status !== 200) throw new Error('export')
+    const dump = await exported.json()
+    const encoded = JSON.stringify(dump)
+    if (dump.user.email !== 'ada@example.com' || !Array.isArray(dump.sessions) || !Array.isArray(dump.identities)) throw new Error('export')
+    if (encoded.includes(key.apiKey)) throw new Error('secret')
+    await auth.users.softDelete(created.user.id)
+    const login = await handler(
+      new Request('http://127.0.0.1/v1/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', password: 'Password1' }),
+      }),
+    )
+    if (login.status !== 403) throw new Error('disabled')
+  } finally {
+    await auth.close()
+  }
+}
+
+async function adminSearch() {
+  const dir = mkdtempSync(path.join(tmpdir(), 'authvora-admin-'))
+  const databaseUrl = `sqlite:${path.join(dir, 'auth.sqlite')}`
+  const first = createAuthvora(base({ storage: { databaseUrl }, features: ['admin-users'] }))
+  try {
+    const ada = await first.users.signup({
+      email: 'ada@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+    })
+    const grace = await first.users.signup({
+      email: 'grace@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+    })
+    await first.close()
+    const db = new DatabaseSync(path.join(dir, 'auth.sqlite'))
+    db.prepare('UPDATE authvora_users SET is_admin = 1 WHERE email = ?').run('ada@example.com')
+    db.close()
+    const auth = createAuthvora(base({ storage: { databaseUrl }, features: ['admin-users'] }))
+    try {
+      const handler = createAuthvoraHandler({ authvora: auth })
+      let forbidden = false
+      try {
+        await auth.admin.users.search(grace.accessToken, { q: 'ada' })
+      } catch (error) {
+        forbidden = error?.code === 'ADMIN_REQUIRED'
+      }
+      if (!forbidden) throw new Error('admin')
+      const page = await handler(
+        new Request('http://127.0.0.1/v1/admin/users?q=lovelace', {
+          headers: { authorization: `Bearer ${ada.accessToken}` },
+        }),
+      )
+      if (page.status !== 200) throw new Error('admin')
+      const body = await page.json()
+      if (body.users?.length !== 1 || body.users[0].email !== 'ada@example.com' || body.users[0].plan) throw new Error('admin')
+      if (JSON.stringify(body).includes('stripe')) throw new Error('billing')
+      const got = await auth.admin.users.get(ada.accessToken, grace.user.id)
+      if (got.email !== 'grace@example.com' || got.isAdmin !== false) throw new Error('get')
+    } finally {
+      await auth.close()
+    }
+  } finally {
+    await first.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
@@ -479,6 +616,8 @@ const scenarios = [
   ['totp-enroll-and-verify', totpEnrollAndVerify],
   ['email-otp-login', emailOtpLogin],
   ['invite-member', inviteMember],
+  ['api-key-and-export', apiKeyAndExport],
+  ['admin-search', adminSearch],
 ]
 
 for (const [name, run] of scenarios) {

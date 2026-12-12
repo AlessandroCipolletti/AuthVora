@@ -3,6 +3,10 @@ import { AuthvoraError, sanitizeDbError } from '../errors.js'
 import { IdentityService } from '../identity/service.js'
 import { loginMethodsReport, oauthStatus, type LoginMethodsDiscovery } from '../oauth/login-methods.js'
 import { EmailOtpService } from '../email-otp/service.js'
+import { AccountService } from '../account/service.js'
+import type { AdminUserPage, GdprExport } from '../account/types.js'
+import { ApiKeyService } from '../api-keys/service.js'
+import type { ApiKeyMeta, ApiKeyPrincipal, ApiKeyRotation } from '../api-keys/types.js'
 import { TenancyService } from '../tenancy/service.js'
 import { OAuthService } from '../oauth/service.js'
 import { TotpService } from '../totp/service.js'
@@ -57,6 +61,11 @@ export class Authvora {
     updateProfile: (userId: string, input: UpdateProfileInput) => Promise<AuthvoraUser>
     get: (userId: string) => Promise<AuthvoraUser | null>
     changePassword: (input: ChangePasswordInput) => Promise<{ ok: true }>
+    disable: (userId: string, context?: RequestContext) => Promise<{ ok: true }>
+    blacklist: (userId: string, context?: RequestContext) => Promise<{ ok: true }>
+    softDelete: (userId: string, context?: RequestContext) => Promise<{ ok: true }>
+    hardDelete: (userId: string, context?: RequestContext) => Promise<{ ok: true }>
+    exportGdpr: (userId: string) => Promise<GdprExport>
   }
 
   readonly sessions: {
@@ -65,8 +74,9 @@ export class Authvora {
     logout: (token: string, context?: RequestContext) => Promise<{ ok: true }>
     verifyAccess: (accessToken: string, options?: { tenantId?: string | null }) => Promise<VerifiedAccess>
     listForUser: (userId: string) => Promise<SessionSummary[]>
-    revoke: (sessionId: string) => Promise<{ revoked: boolean }>
-    revokeAllForUser: (userId: string) => Promise<{ revoked: number }>
+    revoke: (sessionId: string, context?: RequestContext) => Promise<{ revoked: boolean }>
+    revokeForUser: (userId: string, sessionId: string, context?: RequestContext) => Promise<{ revoked: boolean }>
+    revokeAllForUser: (userId: string, options?: { exceptSessionId?: string }, context?: RequestContext) => Promise<{ revoked: number }>
   }
 
   readonly email: {
@@ -121,6 +131,19 @@ export class Authvora {
     transferFounder: (accessToken: string, tenantId: string, input: { userId?: unknown }, context?: RequestContext) => Promise<TenantAccess>
   }
 
+  readonly apiKeys: {
+    rotate: (accessToken: string, tenantId: string, context?: RequestContext) => Promise<ApiKeyRotation>
+    getMeta: (accessToken: string, tenantId: string) => Promise<ApiKeyMeta>
+    verify: (raw: string) => Promise<ApiKeyPrincipal>
+  }
+
+  readonly admin: {
+    users: {
+      search: (accessToken: string, input?: { q?: unknown; cursor?: unknown; limit?: unknown }) => Promise<AdminUserPage>
+      get: (accessToken: string, userId: string) => Promise<AuthvoraUser>
+    }
+  }
+
   readonly oauth: {
     status: (provider: string) => OAuthProviderStatus
     authorize: (provider: string, input?: OAuthAuthorizeInput) => Promise<{ authorizationUrl: string }>
@@ -143,12 +166,19 @@ export class Authvora {
     const runTotp = <T>(fn: (totp: TotpService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withTotp(fn))
     const runEmailOtp = <T>(fn: (emailOtp: EmailOtpService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withEmailOtp(fn))
     const runTenancy = <T>(fn: (tenants: TenancyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withTenancy(fn))
+    const runAccount = <T>(fn: (account: AccountService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withAccount(fn))
+    const runApiKeys = <T>(fn: (apiKeys: ApiKeyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withApiKeys(fn))
     this.users = {
       signup: (input, context) => run((service) => service.signup(input, context)),
       login: (input, context) => run((service) => service.login(input, context)),
       updateProfile: (userId, input) => run((service) => service.updateProfile(userId, input)),
       get: (userId) => run((service) => service.get(userId)),
       changePassword: (input) => run((service) => service.changePassword(input)),
+      disable: (userId, context) => runAccount((account) => account.disable(userId, context)),
+      blacklist: (userId, context) => runAccount((account) => account.blacklist(userId, context)),
+      softDelete: (userId, context) => runAccount((account) => account.softDelete(userId, context)),
+      hardDelete: (userId, context) => runAccount((account) => account.hardDelete(userId, context)),
+      exportGdpr: (userId) => runAccount((account) => account.exportGdpr(userId)),
     }
     this.sessions = {
       create: (input) => run((service) => service.createSession(input)),
@@ -156,8 +186,9 @@ export class Authvora {
       logout: (token, context) => run((service) => service.logout(token, context)),
       verifyAccess: (accessToken, options) => run((service) => service.verifyAccess(accessToken, options)),
       listForUser: (userId) => run((service) => service.listForUser(userId)),
-      revoke: (sessionId) => run((service) => service.revoke(sessionId)),
-      revokeAllForUser: (userId) => run((service) => service.revokeAllForUser(userId)),
+      revoke: (sessionId, context) => run((service) => service.revoke(sessionId, context)),
+      revokeForUser: (userId, sessionId, context) => run((service) => service.revokeForUser(userId, sessionId, context)),
+      revokeAllForUser: (userId, options, context) => run((service) => service.revokeAllForUser(userId, options, context)),
     }
     this.email = {
       send: (accessToken) => run((service) => service.sendVerification(accessToken)),
@@ -203,6 +234,17 @@ export class Authvora {
       revokeInvite: (accessToken, tenantId, inviteId, context) => runTenancy((tenants) => tenants.revokeInvite(accessToken, tenantId, inviteId, context)),
       acceptInvite: (accessToken, token, context) => runTenancy((tenants) => tenants.acceptInvite(accessToken, token, context)),
       transferFounder: (accessToken, tenantId, input, context) => runTenancy((tenants) => tenants.transferFounder(accessToken, tenantId, input, context)),
+    }
+    this.apiKeys = {
+      rotate: (accessToken, tenantId, context) => runApiKeys((apiKeys) => apiKeys.rotate(accessToken, tenantId, context)),
+      getMeta: (accessToken, tenantId) => runApiKeys((apiKeys) => apiKeys.getMeta(accessToken, tenantId)),
+      verify: (raw) => runApiKeys((apiKeys) => apiKeys.verify(raw)),
+    }
+    this.admin = {
+      users: {
+        search: (accessToken, input) => runAccount((account) => account.searchUsers(accessToken, input)),
+        get: (accessToken, userId) => runAccount((account) => account.getUser(accessToken, userId)),
+      },
     }
     this.oauth = {
       status: (provider) => oauthStatus(this.#config, provider),
@@ -292,6 +334,18 @@ export class Authvora {
     const store = await this.#readyStore()
     const identity = new IdentityService(store, this.#config)
     return fn(new TenancyService(store, this.#config, identity))
+  }
+
+  async #withAccount<T>(fn: (account: AccountService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new AccountService(store, this.#config, identity))
+  }
+
+  async #withApiKeys<T>(fn: (apiKeys: ApiKeyService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new ApiKeyService(store, this.#config, identity))
   }
 
   async #withOAuth<T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> {
