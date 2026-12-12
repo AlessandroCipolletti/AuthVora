@@ -2,7 +2,7 @@ export { Authvora, createAuthvora } from './authvora.js'
 export type { MigrateResult } from './authvora.js'
 export type { DoctorReport } from './doctor.js'
 export type { FeatureMigrationReport } from '../storage/migrations.js'
-export type { AuthMode, AuthvoraConfigInput, AuthvoraMode, CookieSameSite, SignupMode, TotpPolicy } from '../config.js'
+export type { AuthMode, AuthvoraConfigInput, AuthvoraMode, CookieSameSite, LoginAbuseSettings, SignupMode, TotpPolicy } from '../config.js'
 export type { LoginMethodsDiscovery } from '../oauth/login-methods.js'
 export type {
   AppleClientInput,
@@ -25,6 +25,7 @@ export type {
   AuthvoraMailData,
   AuthvoraMailType,
   AuthvoraUser,
+  CaptchaVerifyInput,
   ChangePasswordInput,
   CreateSessionInput,
   IssuedSession,

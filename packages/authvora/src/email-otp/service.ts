@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto'
+import { AuthAttemptGuard, rateLimited } from '../abuse/guard.js'
 import type { ResolvedConfig } from '../config.js'
 import { deliverMail } from '../mail/deliver.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
@@ -18,6 +19,7 @@ const GENERIC = 'If an account exists for that email, a sign-in code will be sen
 export class EmailOtpService {
   private readonly repo: EmailOtpRepository
   private readonly users: IdentityRepository
+  private readonly abuse: AuthAttemptGuard
 
   constructor(
     store: AuthvoraStore,
@@ -26,12 +28,15 @@ export class EmailOtpService {
   ) {
     this.repo = new EmailOtpRepository(store)
     this.users = new IdentityRepository(store)
+    this.abuse = new AuthAttemptGuard(store, config)
   }
 
   async request(emailInput: unknown, context: RequestContext = {}): Promise<{ message: string }> {
     this.#assertReady()
     const email = normalizeEmail(emailInput)
-    if (!email) return { message: GENERIC }
+    await this.abuse.captcha('otp', context, email)
+    const decision = await this.abuse.record('otp', email, context.ip)
+    if (!email || decision.locked) return { message: GENERIC }
     const user = await this.users.findUserByEmail(email)
     const eligible = Boolean(user && !user.deletedAt && !user.blacklisted)
     if (!eligible && !this.config.emailOtpAllowSignup) return { message: GENERIC }
@@ -84,18 +89,36 @@ export class EmailOtpService {
     this.#assertReady()
     const email = normalizeEmail(input.email)
     const code = typeof input.code === 'string' ? input.code.trim() : ''
-    if (!email || !/^\d{6}$/.test(code)) throw new AuthvoraError('EMAIL_OTP_INVALID', 'Email code is invalid.')
-    const presented = hashToken(code)
-    const iso = this.config.now().toISOString()
-    const row = await this.repo.latestOpen(email)
-    if (!row) {
-      hashesEqual(presented, hashToken('000000'))
+    if (!email || !/^\d{6}$/.test(code)) {
+      const failed = await this.abuse.record('otp', email, context.ip)
+      if (failed.locked) throw rateLimited(failed)
       throw new AuthvoraError('EMAIL_OTP_INVALID', 'Email code is invalid.')
     }
-    if (row.expiresAt <= iso) throw new AuthvoraError('EMAIL_OTP_EXPIRED', 'Email code is expired.')
+    const presented = hashToken(code)
+    const blocked = await this.abuse.blocked('otp', email, context.ip)
+    const iso = this.config.now().toISOString()
+    const row = await this.repo.latestOpen(email)
+    if (blocked.locked) {
+      hashesEqual(presented, row?.codeHash ?? hashToken('000000'))
+      throw rateLimited(blocked)
+    }
+    if (!row) {
+      hashesEqual(presented, hashToken('000000'))
+      const failed = await this.abuse.record('otp', email, context.ip)
+      if (failed.locked) throw rateLimited(failed)
+      throw new AuthvoraError('EMAIL_OTP_INVALID', 'Email code is invalid.')
+    }
+    if (row.expiresAt <= iso) {
+      hashesEqual(presented, row.codeHash)
+      const failed = await this.abuse.record('otp', email, context.ip)
+      if (failed.locked) throw rateLimited(failed)
+      throw new AuthvoraError('EMAIL_OTP_EXPIRED', 'Email code is expired.')
+    }
     if (row.attempts >= EMAIL_OTP_MAX_ATTEMPTS || !hashesEqual(row.codeHash, presented)) {
       const attempts = row.attempts + 1
       await this.repo.noteFailure(row.id, attempts, attempts >= EMAIL_OTP_MAX_ATTEMPTS ? iso : null)
+      const failed = await this.abuse.record('otp', email, context.ip)
+      if (failed.locked) throw rateLimited(failed)
       throw new AuthvoraError('EMAIL_OTP_INVALID', 'Email code is invalid.')
     }
     let user = await this.users.findUserByEmail(email)
@@ -144,6 +167,7 @@ export class EmailOtpService {
       events.push(...(await this.identity.provisionPersonalTenant(user, context, effects)))
     }
     if (!accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', 'This account cannot sign in.')
+    await this.abuse.clear('otp', email)
     const verified = this.#event('email_otp.verified', user.id, iso, { email })
     await this.users.audit(verified, context)
     events.push(verified)

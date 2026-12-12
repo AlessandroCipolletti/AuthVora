@@ -70,6 +70,11 @@
       "id": "admin-users",
       "status": "tested",
       "tests": ["lifecycle.test.js"]
+    },
+    {
+      "id": "login-abuse-protection",
+      "status": "tested",
+      "tests": ["abuse.test.js"]
     }
   ]
 }

@@ -20,7 +20,7 @@ The message type is `email_otp`. `data.token` is the code and `data.expiresAt` i
 
 With `emailOtpAllowSignup`, a matching code creates the user, sets `emailVerifiedAt`, and still honors the terms gate. Terms are checked before the code is consumed, so the same code can be submitted again with acceptance.
 
-Request rate limits belong to `login-abuse-protection`, which is not shipped. The 5-attempt cap above is per code.
+`login-abuse-protection` counts each request and each failed verify on the `otp` action, together with TOTP verify. An expired code counts. It returns `EMAIL_OTP_EXPIRED` until that failure activates the lock, then `RATE_LIMITED`. A locked key still returns this generic request message and does not send mail. Verify then returns `RATE_LIMITED`. The 5-attempt cap above is per code and still applies. See [Login abuse](login-abuse.md).
 
 ## HTTP
 

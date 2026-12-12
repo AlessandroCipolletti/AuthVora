@@ -113,6 +113,16 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
   checks.push(...oauthConfigChecks(config))
   checks.push(...factorConfigChecks(config))
 
+  if (config.mode !== 'test' && !config.features.includes('login-abuse-protection')) {
+    checks.push({
+      id: 'login-abuse',
+      ok: false,
+      severity: 'warning',
+      code: 'LOGIN_ABUSE_DISABLED',
+      detail: 'login-abuse-protection is off. Public login, reset, and one-time-code routes have no shared attempt counter.',
+    })
+  }
+
   if (config.mode !== 'test') {
     const problem = jwtSecretProblem(config.jwtSecret)
     const severity = config.mode === 'production' ? 'error' as const : 'warning' as const

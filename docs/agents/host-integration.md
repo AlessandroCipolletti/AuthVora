@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, and admin user search are implemented. MCP is not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md).
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, and login abuse protection are implemented. MCP is not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md). Login abuse is [login-abuse.md](login-abuse.md). Auth modes are [auth-modes.md](auth-modes.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -38,7 +38,7 @@ Cookie flags are HttpOnly and `SameSite=Lax`. `Secure` is set for `https:` reque
 
 In `cookie` mode the JSON body does not include `accessToken` or `refreshToken`. Do not copy access tokens into `localStorage` or `sessionStorage`. Browser hosts should use `cookie`, not `bearer`. API and mobile clients stay on `bearer`.
 
-The CSRF header can be any non-empty value, conventionally `1`. A cross-site HTML form cannot set it. The host still chooses CORS and must not reflect arbitrary `Origin` values on credentialed requests. `csrf: { enabled: false }` turns the check off. Leave it on for `cookie` and `both`.
+The CSRF header can be any non-empty value, conventionally `1`. A cross-site HTML form cannot set it. The host still chooses CORS and must not reflect arbitrary `Origin` values on credentialed requests. `csrf: { enabled: false }` turns the check off. Leave it on for `cookie` and `both`. Bearer mode does not check the header. See [Auth modes](auth-modes.md).
 
 ## Signup and login
 
@@ -54,7 +54,7 @@ JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, and opt
 
 Refresh rotates the refresh token. Presenting a refresh token that was already rotated revokes that session. Logout revokes the session for an unexpired access token whose hash is stored, or for an unexpired refresh token for that session. An expired token does not revoke. HTTP logout tries both tokens, then clears cookies. `users.changePassword` checks the current password, keeps the active hash plus a history (default 5 inactive), and revokes every session for that user.
 
-`GET /v1/sessions` lists the caller's sessions and marks the current one. `DELETE /v1/sessions/:id` revokes one owned session. `DELETE /v1/sessions` revokes the others, and `?all=true` or `?all=1` includes the current session. Cookie and `both` deletes require `X-Authvora-CSRF`. The same methods exist on `sessions` for the host process. `ip` and `userAgent` come from `X-Forwarded-For` and `User-Agent`. `X-Authvora-Session-Label` sets `label`.
+`GET /v1/sessions` lists the caller's sessions and marks the current one. `DELETE /v1/sessions/:id` revokes one owned session. `DELETE /v1/sessions` revokes the others, and `?all=true` or `?all=1` includes the current session. Cookie and `both` deletes require `X-Authvora-CSRF`. The same methods exist on `sessions` for the host process. `ip` and `userAgent` come from `X-Forwarded-For` and `User-Agent`. Overwrite `X-Forwarded-For` at the edge. The first entry is the client IP for login abuse limits. `X-Authvora-Session-Label` sets `label`.
 
 ## Hooks
 
@@ -72,6 +72,7 @@ Refresh rotates the refresh token. Presenting a refresh token that was already r
 | `onUserDeleted` | After soft or hard delete commits. `{ user, mode }` is `soft` or `hard`. Cancel billing here |
 | `canInviteMembers` | Before an invite is stored, and again when it is accepted. Only `true` allows it |
 | `resolveActiveTenant` | While a session is issued or refreshed. Return `null` to clear `tenantId` |
+| `captchaVerify` | Before signup, password login, and email OTP request, when set. Return `false` for `INVALID_INPUT`. AuthVora does not ship a vendor |
 
 `onEvent`, `onUserCreated`, `enrichSession`, and `onSessionIssued` run after the database commit. A throw from those hooks does not roll the user or session back. `sendMail` for a new verification message or a reset link runs in the same transaction as the token write. If it throws, that write rolls back. The confirmed notice runs after commit and a failure there does not undo confirm. Keep hooks from calling back into AuthVora. `sessions.create` trusts the host process: it mints a session for a user id and does not check a password.
 
@@ -108,13 +109,17 @@ Config on `createAuthvora` wins over the environment.
 | `totpPepper` | `AUTHVORA_TOTP_PEPPER` | unset. Required in production when `totp` is on |
 | `emailOtpAllowSignup` | `AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP` | false |
 | `createPersonalTenantOnSignup` | — | true when `tenancy` is on. No env key |
+| `loginAbuse.maxFailures` | `AUTHVORA_LOGIN_ABUSE_MAX_FAILURES` | 10, when `login-abuse-protection` is on |
+| `loginAbuse.windowMinutes` | `AUTHVORA_LOGIN_ABUSE_WINDOW_MINUTES` | 15 |
 
 The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
 
 ## Stop
 
 - Do not hand-roll JWT sessions, password hashing, or cookie auth for this host.
-- Do not put access tokens in `localStorage` when using cookie mode.
+- Do not put access tokens in `localStorage` or `sessionStorage` when using cookie mode.
+- Do not turn CSRF off for `cookie` or `both`. Bearer clients do not send `X-Authvora-CSRF`.
+- Do not ship production login without `login-abuse-protection`. Doctor warns `LOGIN_ABUSE_DISABLED` when it is off.
 - Do not log `AUTHVORA_JWT_SECRET`, the TOTP pepper, refresh tokens, OTP codes, or passwords. `redactConfig` reports `hasJwtSecret` and `hasTotpPepper`.
 - Do not treat `emailVerifiedAt: null` as a bug when `email-verification` is off. When it is on, null means the address is not confirmed yet.
 - Do not hand-roll email verification or password reset. Both are `tested`.

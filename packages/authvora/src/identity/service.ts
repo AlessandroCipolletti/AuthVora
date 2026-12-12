@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { AuthAttemptGuard, accountLocked } from '../abuse/guard.js'
 import { jwtSecretProblem, type ResolvedConfig } from '../config.js'
 import { emailVerificationStatus } from '../email/lockout.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
@@ -59,6 +60,7 @@ export class IdentityService {
   private readonly tenancy: TenancyRepository
   private readonly totpSecrets: TotpRepository
   private readonly mfaTokens: MfaRepository
+  private readonly abuse: AuthAttemptGuard
 
   constructor(
     store: AuthvoraStore,
@@ -68,6 +70,7 @@ export class IdentityService {
     this.tenancy = new TenancyRepository(store)
     this.totpSecrets = new TotpRepository(store)
     this.mfaTokens = new MfaRepository(store)
+    this.abuse = new AuthAttemptGuard(store, config)
   }
 
   async signup(input: SignupInput, context: RequestContext = {}): Promise<IssuedSession> {
@@ -96,6 +99,7 @@ export class IdentityService {
     if (this.config.requireAcceptedTerms && !accepted) {
       throw new AuthvoraError('LEGAL_ACCEPTANCE_REQUIRED', 'Terms and privacy acceptance is required.')
     }
+    await this.abuse.captcha('signup', context, email)
     const profile = profileFields(input)
     const now = this.config.now()
     const iso = now.toISOString()
@@ -172,19 +176,27 @@ export class IdentityService {
     this.#assertPasswordMethod()
     const email = normalizeEmail(input?.email)
     const password = typeof input?.password === 'string' ? input.password : ''
+    await this.abuse.captcha('login', context, email)
     if (!email || typeof input?.password !== 'string' || password.length === 0 || passwordTooLong(password)) {
       await passwordsMatch(password, undefined, this.config.bcryptCost)
       throw new AuthvoraError('INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE)
     }
+    const blocked = await this.abuse.blocked('login', email, context.ip)
     const user = await this.repo.findUserByEmail(email)
     const passwordHash = user ? await this.repo.activePasswordHash(user.id) : undefined
     const matches = await passwordsMatch(password, passwordHash, this.config.bcryptCost)
-    if (!user || !passwordHash || !matches) throw new AuthvoraError('INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE)
+    if (blocked.locked) throw accountLocked(blocked)
+    if (!user || !passwordHash || !matches) {
+      const failed = await this.abuse.record('login', email, context.ip)
+      if (failed.locked) throw accountLocked(failed)
+      throw new AuthvoraError('INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE)
+    }
     if (!accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
     const events: AuthvoraEvent[] = []
     const outcome: { session?: SessionResult; challenge?: MfaChallenge } = {}
     try {
       await this.repo.transaction(async () => {
+        await this.abuse.clear('login', email)
         const issued = await this.#issueOrChallenge(user, context, ['password'], secret, events)
         outcome.session = issued.session
         outcome.challenge = issued.challenge
@@ -469,10 +481,11 @@ export class IdentityService {
     return emailVerificationStatus(user, this.config.emailVerification, this.config.now())
   }
 
-  async requestPasswordReset(email: unknown): Promise<{ message: string }> {
+  async requestPasswordReset(email: unknown, context: RequestContext = {}): Promise<{ message: string }> {
     this.#requireFeature('password-reset')
     const normalized = normalizeEmail(email)
-    if (!normalized) return { message: RESET_MESSAGE }
+    const decision = await this.abuse.record('password_reset', normalized, context.ip)
+    if (!normalized || decision.locked) return { message: RESET_MESSAGE }
     const user = await this.repo.findUserByEmail(normalized)
     if (!user || user.deletedAt || user.blacklisted) return { message: RESET_MESSAGE }
     const passwordHash = await this.repo.activePasswordHash(user.id)

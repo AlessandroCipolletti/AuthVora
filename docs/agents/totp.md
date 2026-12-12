@@ -14,7 +14,7 @@ Feature `totp` is `tested`. Enable it with `features: ['totp']` and list `totp` 
 
 Password signup, password login, email confirm, OAuth exchange, passkey login, and email OTP login all pass through this gate. `sessions.create` and refresh do not. An `mfaToken` is not an access token. `POST /v1/verify` with that token returns 401.
 
-The continuation lasts 5 minutes, is single purpose, and is stored as a SHA-256 hash. `purpose` is `verify` when a secret is active and `enroll` when policy is `required` and no secret is active. Sending an enroll token to `POST /v1/mfa/totp/verify` returns `TOTP_INVALID` and does not issue a session. Five wrong verify attempts consume the token.
+The continuation lasts 5 minutes, is single purpose, and is stored as a SHA-256 hash. `purpose` is `verify` when a secret is active and `enroll` when policy is `required` and no secret is active. Sending an enroll token to `POST /v1/mfa/totp/verify` returns `TOTP_INVALID` and does not issue a session. Five wrong verify attempts consume the token. When `login-abuse-protection` is on, failed verify attempts also increment the `otp` counter. A locked key returns `RATE_LIMITED` and does not issue a session, including for a correct code. See [Login abuse](login-abuse.md).
 
 ## Enrollment
 

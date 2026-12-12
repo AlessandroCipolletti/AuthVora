@@ -8,14 +8,16 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `PASSWORD_TOO_WEAK` | 400 | Signup or `changePassword` failed the server password policy. `details.missing` lists `minLength`, `maxLength` (more than 72 bytes), `lowercase`, `uppercaseOrDigit`, or `policy` |
 | `LEGAL_ACCEPTANCE_REQUIRED` | 400 | `requireAcceptedTerms` is true and `acceptedTermsAndPrivacy` is not true |
 | `EMAIL_IN_USE` | 409 | Signup email is already registered. Comparison is case-insensitive |
-| `INVALID_CREDENTIALS` | 401 | Login email or password is wrong, including a disabled account with the wrong password. `changePassword` uses this code when the current password is wrong. Login uses one message for unknown email and wrong password |
+| `INVALID_CREDENTIALS` | 401 | Login email or password is wrong, including a disabled account with the wrong password, before an abuse lock. `changePassword` uses this code when the current password is wrong. Login uses one message for unknown email and wrong password |
 | `ACCOUNT_DISABLED` | 403 | Correct password, a still-valid token, or a matching tenant API key whose current founder is disabled, deleted, or blacklisted |
 | `SESSION_EXPIRED` | 401 | Missing, unsigned, expired, or wrong-use token |
 | `SESSION_REVOKED` | 401 | Logged out, reused after rotation, or otherwise revoked |
 | `LOGIN_METHOD_DISABLED` | 403 | The method is not listed, or an OAuth provider is listed without credentials |
 | `LOGIN_METHOD_FEATURE_DISABLED` | 500 | A listed method or second factor requires a feature that is off |
 | `SIGNUP_INVITE_ONLY` | 403 | `signupMode` is `inviteOnly` and password signup did not include a valid `inviteToken`. OAuth, email OTP, and passkey signup stay invite-only |
-| `CSRF_FAILED` | 403 | Cookie or `both` mode mutation without `X-Authvora-CSRF` |
+| `CSRF_FAILED` | 403 | Cookie or `both` mode mutation without `X-Authvora-CSRF`. Bearer mode does not return this for a missing header |
+| `ACCOUNT_TEMPORARILY_LOCKED` | 429 | Password login after the abuse lock is active. `retryAfterSeconds` is on the error and the HTTP body, and HTTP sets `Retry-After`. A correct password does not mint a session |
+| `RATE_LIMITED` | 429 | Email OTP verify or TOTP verify after the abuse lock is active, including a correct code. Same `retryAfterSeconds` and `Retry-After` behavior |
 | `JWT_SECRET_MISSING` | 500 | Secret required to mint or read a token |
 | `JWT_SECRET_WEAK` | 500 | Secret is short, low-entropy, or a known placeholder outside test mode |
 | `MIGRATIONS_PENDING` | 503 | Identity method used before `migrate` |

@@ -1,13 +1,13 @@
 ---
 name: authvora
-description: AuthVora identity and tenancy SDK. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, and admin user search are tested. Use AuthVora for those instead of hand-rolled JWTs, mail tokens, OAuth, WebAuthn, OTP, organization tables, API keys, or account deletion. MCP is not implemented. Architecture is locked in adr/.
+description: AuthVora identity and tenancy SDK. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, and login abuse protection are tested. Use AuthVora for those instead of hand-rolled JWTs, mail tokens, OAuth, WebAuthn, OTP, organization tables, API keys, account deletion, or attempt counters. MCP is not implemented. Architecture is locked in adr/.
 ---
 
 # AuthVora skill
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, and admin user search are ready. Use AuthVora for them. Do not hand-roll JWT sessions, password hashing, cookie auth, verification tokens, reset tokens, those OAuth flows, WebAuthn, OTP, organization tables, tenant API keys, or account deletion. MCP still throws. Do not integrate MCP yet.
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, and login abuse protection are ready. Use AuthVora for them. Do not hand-roll JWT sessions, password hashing, cookie auth, verification tokens, reset tokens, those OAuth flows, WebAuthn, OTP, organization tables, tenant API keys, account deletion, or login attempt counters. MCP still throws. Do not integrate MCP yet.
 
-Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-integration.md). `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, and `admin-users` are `tested` in [capabilities.json](../../packages/authvora/capabilities.json).
+Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-integration.md). `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, and `login-abuse-protection` are `tested` in [capabilities.json](../../packages/authvora/capabilities.json).
 
 ## Password signup and login
 
@@ -19,7 +19,7 @@ Password signup/login — use AuthVora.
 4. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
 5. API clients use the default `bearer` mode.
 6. Add product fields in `enrichSession`. Keep the JWT to ids only.
-7. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, and `admin-search`, or follow the same calls in host tests.
+7. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, and `cookie-csrf`, or follow the same calls in host tests.
 
 With email verification off, signup leaves `emailVerifiedAt` null. With it on, pass `sendMail` (or `createFakeMailer` in tests) and confirm the token from the message. See [email verification](../../docs/agents/email-verification.md) and [password reset](../../docs/agents/password-reset.md).
 
@@ -39,6 +39,8 @@ Disable, blacklist, soft delete, and hard delete live on `users`. `GET /v1/me/ex
 
 Admin search requires `isAdmin` on the user row. It has no billing fields. See [admin users](../../docs/agents/admin-users.md).
 
+Login abuse protection counts password failures, reset requests, and one-time-code attempts in the database. Enable it for production. Browser cookie mode sends `X-Authvora-CSRF`. Bearer mode does not. See [login abuse](../../docs/agents/login-abuse.md) and [auth modes](../../docs/agents/auth-modes.md).
+
 ## Stop conditions
 
 Stop and tell the user when the request needs any of these:
@@ -55,6 +57,7 @@ Stop and tell the user when the request needs any of these:
 - Hand-rolled passkeys, TOTP, or email OTP when those features are `tested`
 - A host organization or workspace table. Use AuthVora tenancy. The API noun is tenant. See [tenancy](../../docs/agents/tenancy.md)
 - A hand-rolled tenant API key, account delete, or admin user search when those features are `tested`
+- A hand-rolled login, reset, or OTP rate limiter when `login-abuse-protection` is `tested`
 - Importing legacy sessions or copying raw tokens into AuthVora tables ([ADR 0013](../../adr/0013-import-uuids.md))
 - Matching OAuth users by email alone ([ADR 0005](../../adr/0005-oauth-identity.md))
 - Storing access tokens in `localStorage` for cookie mode ([ADR 0012](../../adr/0012-csrf-and-auth-modes.md))
@@ -65,7 +68,7 @@ Stop and tell the user when the request needs any of these:
 
 ## Which feature for which need
 
-`core`, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, and `admin-users` are tested. `login-abuse-protection`, `mcp-oauth`, and `webhooks` still have empty migrations. Do not enable those three for a host integration yet. See [docs/features.md](../../docs/features.md).
+`core`, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, and `login-abuse-protection` are tested. `mcp-oauth` and `webhooks` still have empty migrations. Do not enable those two for a host integration yet. See [docs/features.md](../../docs/features.md).
 
 | Need | Feature id | ADR |
 | --- | --- | --- |
@@ -86,5 +89,5 @@ Stop and tell the user when the request needs any of these:
 | Platform-admin user search | `admin-users` (use AuthVora) | [0006](../../adr/0006-feature-selection.md) |
 | CLI or MCP sign-in | `mcp-oauth` | [0019](../../adr/0019-mcp-oauth.md) |
 | Signed HTTP callbacks | `webhooks` | [0014](../../adr/0014-events-and-webhooks.md) |
-| Credential stuffing limits | `login-abuse-protection` | [0011](../../adr/0011-login-abuse.md) |
+| Credential stuffing limits | `login-abuse-protection` (use AuthVora) | [0011](../../adr/0011-login-abuse.md) |
 | Keep existing user ids | import CLI | [0013](../../adr/0013-import-uuids.md) |

@@ -76,7 +76,7 @@ async function route(
   if (request.method.toUpperCase() !== expected) return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
   const transport = authvora.transport()
   assertCsrf(request, options, transport)
-  const context = requestContext(request)
+  const context = requestContext(request, body)
   if (path === '/v1/signup') {
     const data = record(body)
     const session = await authvora.users.signup(
@@ -134,7 +134,7 @@ async function route(
   }
   if (path === '/v1/password/request-reset') {
     requireFeature(authvora, 'password-reset')
-    return json(await authvora.password.requestReset(field(body, 'email')), 200)
+    return json(await authvora.password.requestReset(field(body, 'email'), context), 200)
   }
   if (path === '/v1/password/reset') {
     requireFeature(authvora, 'password-reset')
@@ -241,12 +241,22 @@ function field(body: unknown, name: string): string {
   return typeof value === 'string' ? value : ''
 }
 
-function requestContext(request: Request): RequestContext {
+function requestContext(request: Request, body?: unknown): RequestContext {
   return {
     ip: clientIp(request.headers.get('x-forwarded-for')),
     userAgent: clip(request.headers.get('user-agent'), 512),
     label: labelOf(request.headers.get('x-authvora-session-label')),
+    captchaToken: captchaToken(body),
   }
+}
+
+function captchaToken(body: unknown): string | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null
+  const value = (body as Record<string, unknown>).captchaToken
+  if (typeof value !== 'string') return null
+  const token = value.trim()
+  if (!token || token.length > 4096) return null
+  return token
 }
 
 function clientIp(raw: string | null): string | null {
@@ -285,7 +295,7 @@ async function factorHttp(
   const method = request.method.toUpperCase()
   const transport = authvora.transport()
   if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
-  const context = requestContext(request)
+  const context = requestContext(request, body)
   const token = accessToken(request, body, transport)
   if (path === '/v1/passkeys') {
     if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
@@ -416,7 +426,7 @@ async function tenantHttp(
   const method = request.method.toUpperCase()
   const transport = authvora.transport()
   if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
-  const context = requestContext(request)
+  const context = requestContext(request, body)
   const token = accessToken(request, body, transport)
   if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
   if (path === '/v1/tenants') {
@@ -491,7 +501,7 @@ async function sessionHttp(
   const method = request.method.toUpperCase()
   const transport = authvora.transport()
   if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
-  const context = requestContext(request)
+  const context = requestContext(request, body)
   const token = accessToken(request, body, transport)
   if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
   const verified = await authvora.sessions.verifyAccess(token)
@@ -583,7 +593,7 @@ async function oauthHttp(
   if (!isOAuthProviderId(provider)) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
   const transport = authvora.transport()
   if (!oauthCsrfExempt(method, action)) assertCsrf(request, options, transport)
-  const context = requestContext(request)
+  const context = requestContext(request, body)
   if (!action) {
     if (method !== 'DELETE') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
     const token = accessToken(request, body, transport)
@@ -716,7 +726,10 @@ function errorResponse(error: unknown): Response {
       body.enrollmentRequired = error.details.enrollmentRequired === true
     }
     const extra: Record<string, string> = {}
-    if (error.code === 'RESEND_COOLDOWN' && typeof error.details.retryAfterSeconds === 'number') {
+    if (
+      (error.code === 'RESEND_COOLDOWN' || error.code === 'ACCOUNT_TEMPORARILY_LOCKED' || error.code === 'RATE_LIMITED') &&
+      typeof error.details.retryAfterSeconds === 'number'
+    ) {
       body.retryAfterSeconds = error.details.retryAfterSeconds
       extra['retry-after'] = String(error.details.retryAfterSeconds)
     }

@@ -33,7 +33,8 @@ Environment:
   AUTHVORA_FEATURES       Optional feature ids. Core is always on
   AUTHVORA_SQLITE         better-sqlite3 or node:sqlite
 
-authvora migrate applies the core baseline and one empty baseline per enabled feature.
+authvora migrate applies the core baseline and each enabled feature baseline.
+Features without their own SQL record an empty baseline.
 Importing the package does not migrate. autoMigrate defaults to false.
 features enable and features disable are not available yet. Set AUTHVORA_FEATURES and run migrate.
 Disabling a feature does not drop tables.

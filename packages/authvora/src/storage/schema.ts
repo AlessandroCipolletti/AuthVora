@@ -325,3 +325,23 @@ CREATE INDEX IF NOT EXISTS idx_authvora_tenant_api_keys_prefix ON authvora_tenan
 export function tenantApiKeysSchemaSql(dialect: SchemaDialect): string {
   return dialectSql(TENANT_API_KEYS_SCHEMA_SQL, dialect)
 }
+
+/**
+ * Login, reset, and one-time-code counters. The key is a SHA-256 of a normalized
+ * email or of the client IP. Redis is not used.
+ */
+export const AUTH_ATTEMPTS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_auth_attempts (
+  attempt_key VARCHAR(128) NOT NULL,
+  action VARCHAR(32) NOT NULL,
+  attempt_count INTEGER NOT NULL,
+  window_started_at TEXT NOT NULL,
+  locked_until TEXT,
+  PRIMARY KEY (attempt_key, action)
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_auth_attempts_locked ON authvora_auth_attempts (locked_until);
+`
+
+export function authAttemptsSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(AUTH_ATTEMPTS_SCHEMA_SQL, dialect)
+}

@@ -2,7 +2,7 @@
 
 Feature `password-reset` is `tested`. Enable it with `features: ['password-reset']` or `AUTHVORA_FEATURES`. The hash columns already live on `authvora_users`. Migrate does not add a table.
 
-A request always returns the same message, whether or not an account exists: "If an account exists for that email, a password reset link will be sent." Unknown addresses, invalid email strings, deleted users, blacklisted users, and users with no password get that message and no mail. A disabled user who still has a password can reset. Reset does not clear `disabled`.
+A request always returns the same message, whether or not an account exists: "If an account exists for that email, a password reset link will be sent." Unknown addresses, invalid email strings, deleted users, blacklisted users, users with no password, and a locked abuse key get that message and no mail. A disabled user who still has a password can reset when the key is not locked. Reset does not clear `disabled`. With `login-abuse-protection` on, each request counts toward the `password_reset` action for the email and the client IP. See [Login abuse](login-abuse.md).
 
 ## Config
 

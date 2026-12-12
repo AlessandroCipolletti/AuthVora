@@ -1,6 +1,6 @@
 # AuthVora
 
-Implementation is in progress. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, and admin user search are `tested`. MCP is not. See [capabilities.json](packages/authvora/capabilities.json).
+Implementation is in progress. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, and login abuse protection are `tested`. MCP is not. See [capabilities.json](packages/authvora/capabilities.json).
 
 ## Start here
 
@@ -19,8 +19,10 @@ Implementation is in progress. Architecture is locked in `adr/`. Password signup
 - [Tenant API keys](docs/agents/tenant-api-keys.md) — one hashed key per tenant, shown once
 - [Account lifecycle](docs/agents/account-lifecycle.md) — disable, delete, blacklist, GDPR export
 - [Admin users](docs/agents/admin-users.md) — platform-admin search
+- [Login abuse](docs/agents/login-abuse.md) — database counters for login, reset, and one-time codes
+- [Auth modes](docs/agents/auth-modes.md) — bearer, cookie, and both; CSRF header
 - [Limitations](docs/limitations.md) — non-goals and residual security risks
-- [Features](docs/features.md) — password sessions, email, OAuth, passkeys, TOTP, email OTP, tenancy, API keys, lifecycle, and admin search are tested
+- [Features](docs/features.md) — password sessions, email, OAuth, passkeys, TOTP, email OTP, tenancy, API keys, lifecycle, admin search, and login abuse are tested
 - [Storage and migrations](docs/guides/storage-and-migrations.md)
 - [Doctor](docs/agents/doctor.md)
 - [Security](docs/agents/security.md) — [ADR 0021](adr/0021-threat-model.md)

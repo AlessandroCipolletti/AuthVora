@@ -1,6 +1,6 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, and admin user search are the methods below. MCP is not part of this surface yet. `toPayvoraAuthenticate` is exported from the same module.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, and login abuse protection are the methods below. MCP is not part of this surface yet. `toPayvoraAuthenticate` is exported from the same module.
 
 `createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code.
 
@@ -16,7 +16,7 @@ Returns an issued session, or throws `MFA_REQUIRED` when TOTP policy still requi
 
 ### `users.login(input, context?)`
 
-`input`: `email`, `password`. Email is trimmed and lowercased. Mints a new session id, or throws `MFA_REQUIRED` when TOTP policy still requires a challenge. The `mfaToken` on that error is not an access token.
+`input`: `email`, `password`. Email is trimmed and lowercased. `context` may set `ip`, `userAgent`, `label`, and `captchaToken`. Mints a new session id, or throws `MFA_REQUIRED` when TOTP policy still requires a challenge. The `mfaToken` on that error is not an access token. With `login-abuse-protection` on, a locked email or client IP throws `ACCOUNT_TEMPORARILY_LOCKED` and does not mint a session. Before the lock, unknown emails and wrong passwords both throw `INVALID_CREDENTIALS`.
 
 ### `users.updateProfile(userId, input)`
 
@@ -88,9 +88,9 @@ Returns `{ lockout, hoursRemaining }` using the configured grace and `now`.
 
 Present on every instance. Calls throw `FEATURE_DISABLED` until `password-reset` is enabled. See [Password reset](../agents/password-reset.md).
 
-### `password.requestReset(email)`
+### `password.requestReset(email, context?)`
 
-Returns `{ message }`. The message does not depend on whether the account exists.
+Returns `{ message }`. The message does not depend on whether the account exists or whether an abuse key is locked. `context.ip` counts toward `password_reset` when `login-abuse-protection` is on. A locked key does not send mail.
 
 ### `password.reset({ token, password })`
 

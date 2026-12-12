@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { AuthAttemptGuard, rateLimited } from '../abuse/guard.js'
 import type { ResolvedConfig } from '../config.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
 import { hashToken, hashesEqual } from '../identity/jwt.js'
@@ -37,6 +38,7 @@ export class TotpService {
   private readonly secrets: TotpRepository
   private readonly tokens: MfaRepository
   private readonly users: IdentityRepository
+  private readonly abuse: AuthAttemptGuard
 
   constructor(
     store: AuthvoraStore,
@@ -46,6 +48,7 @@ export class TotpService {
     this.secrets = new TotpRepository(store)
     this.tokens = new MfaRepository(store)
     this.users = new IdentityRepository(store)
+    this.abuse = new AuthAttemptGuard(store, config)
   }
 
   async enrollBegin(input: { accessToken?: string; mfaToken?: string }): Promise<TotpEnrollStart> {
@@ -129,6 +132,8 @@ export class TotpService {
     const found = await this.tokens.findOpen(presented, iso)
     if (!found || !hashesEqual(found.tokenHash, presented)) {
       hashesEqual(presented, hashToken('mfa-token'))
+      const failed = await this.abuse.record('otp', null, context.ip)
+      if (failed.locked) throw rateLimited(failed)
       throw new AuthvoraError('TOTP_INVALID', INVALID)
     }
     if (found.purpose !== 'verify') throw new AuthvoraError('TOTP_INVALID', INVALID)
@@ -137,14 +142,23 @@ export class TotpService {
     if (code && recovery) throw new AuthvoraError('INVALID_INPUT', 'Send one authenticator code or one recovery code.')
     const user = await this.users.findUserById(found.userId)
     if (!user || !accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', 'This account cannot sign in.')
+    const blocked = await this.abuse.blocked('otp', user.email, context.ip)
+    if (blocked.locked) {
+      if (code) await this.#totpMatches(user.id, code)
+      else hashesEqual(hashToken(recovery || 'recovery'), hashToken('recovery-code'))
+      throw rateLimited(blocked)
+    }
     const ok = code ? await this.#totpMatches(user.id, code) : recovery ? await this.#takeRecovery(user.id, recovery, iso) : false
     if (!ok) {
       const attempts = await this.tokens.incrementAttempts(found.id)
       if (attempts >= MAX_ATTEMPTS) await this.tokens.consume(found.id, iso)
+      const failed = await this.abuse.record('otp', user.email, context.ip)
+      if (failed.locked) throw rateLimited(failed)
       throw new AuthvoraError('TOTP_INVALID', INVALID)
     }
     const consumed = await this.tokens.consume(found.id, iso)
     if (!consumed) throw new AuthvoraError('TOTP_INVALID', INVALID)
+    await this.abuse.clear('otp', user.email)
     const verified = this.#event('mfa.verified', user.id, iso)
     await this.users.audit(verified, context)
     await this.#flush([verified])

@@ -20,6 +20,14 @@ export interface RequestContext {
   ip?: string | null
   userAgent?: string | null
   label?: string | null
+  captchaToken?: string | null
+}
+
+export interface CaptchaVerifyInput {
+  action: 'signup' | 'login' | 'otp'
+  token: string | null
+  email: string | null
+  ip: string | null
 }
 
 export interface SignupInput {
@@ -181,4 +189,5 @@ export interface AuthvoraHooks {
   onUserDeleted?: (input: { user: AuthvoraUser; mode: 'soft' | 'hard' }) => Promise<void> | void
   canInviteMembers?: (tenantId: string, actor: TenantActor) => Promise<boolean> | boolean
   resolveActiveTenant?: (user: AuthvoraUser, preferredId: string | null) => Promise<string | null | void> | string | null | void
+  captchaVerify?: (input: CaptchaVerifyInput) => Promise<boolean | void> | boolean | void
 }

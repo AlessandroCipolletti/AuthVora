@@ -41,6 +41,11 @@ export interface PasswordResetSettings {
   ttlSeconds: number
 }
 
+export interface LoginAbuseSettings {
+  maxFailures: number
+  windowMinutes: number
+}
+
 export interface AuthvoraConfigInput {
   storage: { databaseUrl: string; sqlite?: SqliteImplementation }
   features?: string | readonly string[]
@@ -78,6 +83,10 @@ export interface AuthvoraConfigInput {
   }
   passwordReset?: {
     ttlSeconds?: number
+  }
+  loginAbuse?: {
+    maxFailures?: number
+    windowMinutes?: number
   }
   skipEmailVerification?: boolean
   logAuthEmailsToConsole?: boolean
@@ -117,6 +126,7 @@ export interface ResolvedConfig {
   hooks: AuthvoraHooks
   emailVerification: EmailVerificationSettings
   passwordReset: PasswordResetSettings
+  loginAbuse: LoginAbuseSettings
   skipEmailVerification: boolean
   logAuthEmailsToConsole: boolean
   webauthn: WebAuthnSettings
@@ -229,6 +239,9 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     emailVerificationResendCooldownSeconds: config.emailVerification.resendCooldownSeconds,
     emailVerificationTokenTtlHours: config.emailVerification.tokenTtlHours,
     passwordResetTtlSeconds: config.passwordReset.ttlSeconds,
+    loginAbuseMaxFailures: config.loginAbuse.maxFailures,
+    loginAbuseWindowMinutes: config.loginAbuse.windowMinutes,
+    hasCaptchaVerify: typeof config.hooks.captchaVerify === 'function',
   }
 }
 
@@ -279,6 +292,24 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const passwordReset: PasswordResetSettings = {
     ttlSeconds: resolveInt(input.passwordReset?.ttlSeconds, undefined, 3600, 60, 604_800, 'password reset TTL'),
   }
+  const loginAbuse: LoginAbuseSettings = {
+    maxFailures: resolveInt(
+      input.loginAbuse?.maxFailures,
+      env.AUTHVORA_LOGIN_ABUSE_MAX_FAILURES,
+      10,
+      1,
+      100,
+      'login abuse max failures',
+    ),
+    windowMinutes: resolveInt(
+      input.loginAbuse?.windowMinutes,
+      env.AUTHVORA_LOGIN_ABUSE_WINDOW_MINUTES,
+      15,
+      1,
+      1440,
+      'login abuse window minutes',
+    ),
+  }
   const skipEmailVerification = resolveBool(input.skipEmailVerification, env.AUTHVORA_SKIP_EMAIL_VERIFICATION, false, 'AUTHVORA_SKIP_EMAIL_VERIFICATION')
   const logAuthEmailsToConsole = resolveBool(
     input.logAuthEmailsToConsole,
@@ -326,6 +357,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     hooks,
     emailVerification,
     passwordReset,
+    loginAbuse,
     skipEmailVerification,
     logAuthEmailsToConsole,
     webauthn,

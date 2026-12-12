@@ -606,6 +606,104 @@ async function adminSearch() {
   }
 }
 
+async function lockoutAndRecover() {
+  let now = Date.parse('2026-06-01T12:00:00.000Z')
+  const auth = createAuthvora(
+    base({
+      features: ['login-abuse-protection'],
+      loginAbuse: { maxFailures: 3, windowMinutes: 15 },
+      now: () => new Date(now),
+    }),
+  )
+  try {
+    await auth.users.signup({
+      email: 'ada@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+    })
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      let code = ''
+      try {
+        await auth.users.login({ email: 'ada@example.com', password: 'wrong-password' })
+      } catch (error) {
+        code = error?.code ?? ''
+      }
+      const expected = attempt < 2 ? 'INVALID_CREDENTIALS' : 'ACCOUNT_TEMPORARILY_LOCKED'
+      if (code !== expected) throw new Error('lockout')
+    }
+    let locked = ''
+    try {
+      await auth.users.login({ email: 'ada@example.com', password: 'Password1' })
+    } catch (error) {
+      locked = error?.code ?? ''
+    }
+    if (locked !== 'ACCOUNT_TEMPORARILY_LOCKED') throw new Error('lockout')
+    now += 15 * 60 * 1000
+    const session = await auth.users.login({ email: 'ada@example.com', password: 'Password1' })
+    if (!session.accessToken || session.user.email !== 'ada@example.com') throw new Error('recover')
+  } finally {
+    await auth.close()
+  }
+}
+
+async function cookieCsrf() {
+  const cookieAuth = createAuthvora(base({ authMode: 'cookie' }))
+  try {
+    const cookies = createAuthvoraHandler({ authvora: cookieAuth })
+    const denied = await cookies(
+      new Request('http://127.0.0.1/v1/signup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'ada@example.com',
+          password: 'Password1',
+          acceptedTermsAndPrivacy: true,
+        }),
+      }),
+    )
+    const deniedBody = await denied.json()
+    if (denied.status !== 403 || deniedBody.code !== 'CSRF_FAILED') throw new Error('csrf')
+    const signup = await cookies(
+      new Request('http://127.0.0.1/v1/signup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-authvora-csrf': '1' },
+        body: JSON.stringify({
+          email: 'ada@example.com',
+          password: 'Password1',
+          acceptedTermsAndPrivacy: true,
+        }),
+      }),
+    )
+    const created = await signup.json()
+    if (signup.status !== 201 || created.accessToken || created.refreshToken || created.user.email !== 'ada@example.com') {
+      throw new Error('csrf')
+    }
+  } finally {
+    await cookieAuth.close()
+  }
+
+  const bearerAuth = createAuthvora(base({ authMode: 'bearer' }))
+  try {
+    await bearerAuth.users.signup({
+      email: 'ada@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+    })
+    const bearer = createAuthvoraHandler({ authvora: bearerAuth })
+    const login = await bearer(
+      new Request('http://127.0.0.1/v1/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', password: 'Password1' }),
+      }),
+    )
+    const session = await login.json()
+    if (login.status !== 200 || !session.accessToken) throw new Error('bearer')
+  } finally {
+    await bearerAuth.close()
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
@@ -618,6 +716,8 @@ const scenarios = [
   ['invite-member', inviteMember],
   ['api-key-and-export', apiKeyAndExport],
   ['admin-search', adminSearch],
+  ['lockout-and-recover', lockoutAndRecover],
+  ['cookie-csrf', cookieCsrf],
 ]
 
 for (const [name, run] of scenarios) {

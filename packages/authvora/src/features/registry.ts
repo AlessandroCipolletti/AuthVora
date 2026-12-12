@@ -414,8 +414,9 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     routes: [],
     events: [],
     config: ['loginAbuse.maxFailures', 'loginAbuse.windowMinutes'],
-    env: [],
+    env: ['AUTHVORA_LOGIN_ABUSE_MAX_FAILURES', 'AUTHVORA_LOGIN_ABUSE_WINDOW_MINUTES'],
     capabilities: ['login-abuse-protection'],
+    docs: 'docs/agents/login-abuse.md',
   }),
   'admin-users': feature({
     id: 'admin-users',

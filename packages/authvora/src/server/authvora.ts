@@ -86,7 +86,7 @@ export class Authvora {
   }
 
   readonly password: {
-    requestReset: (email: string) => Promise<{ message: string }>
+    requestReset: (email: string, context?: RequestContext) => Promise<{ message: string }>
     reset: (input: PasswordResetInput) => Promise<{ ok: true }>
   }
 
@@ -196,7 +196,7 @@ export class Authvora {
       lockoutStatus: (userId) => run((service) => service.lockoutStatus(userId)),
     }
     this.password = {
-      requestReset: (email) => run((service) => service.requestPasswordReset(email)),
+      requestReset: (email, context) => run((service) => service.requestPasswordReset(email, context)),
       reset: (input) => run((service) => service.resetPassword(input)),
     }
     this.loginMethods = {
