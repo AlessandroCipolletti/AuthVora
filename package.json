@@ -1,0 +1,29 @@
+{
+  "name": "authvora",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "pnpm --filter ./packages/authvora build",
+    "typecheck": "pnpm --filter ./packages/authvora build && tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "pnpm --filter ./packages/authvora test",
+    "check:branding": "node scripts/check-branding.js",
+    "ci": "pnpm typecheck && pnpm lint && pnpm test && pnpm check:branding",
+    "recipes": "node -e \"console.log('AuthVora recipes are not implemented yet.')\"",
+    "authvora": "node packages/authvora/bin/authvora.js",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^24.10.1",
+    "authvora": "workspace:*",
+    "eslint": "^9.39.1",
+    "husky": "^9.1.7",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.2"
+  }
+}

@@ -1,0 +1,8 @@
+# AuthVora
+
+Scaffold only. Public exports exist and throw or return placeholders. No auth behavior is implemented. See [capabilities.json](packages/authvora/capabilities.json).
+
+- [README](README.md)
+- [Agents working on this repo](AGENTS.md)
+- [Skill](skills/authvora/SKILL.md) — not ready
+- [Changelog](CHANGELOG.md)
