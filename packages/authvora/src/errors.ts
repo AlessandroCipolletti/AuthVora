@@ -17,6 +17,10 @@ const HTTP_STATUS: Record<string, number> = {
   OAUTH_CODE_REUSED: 400,
   OAUTH_REDIRECT_MISMATCH: 400,
   OPEN_REDIRECT: 400,
+  MCP_CLIENT_INVALID: 400,
+  MCP_PKCE_INVALID: 400,
+  MCP_GRANT_INVALID: 400,
+  MCP_GRANT_REUSED: 400,
   OAUTH_EMAIL_REQUIRED: 400,
   OAUTH_EMAIL_IN_USE: 409,
   OAUTH_IDENTITY_IN_USE: 409,
@@ -95,6 +99,9 @@ export function redactMessage(error: unknown): string {
   return message
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^@\s/]+@/gi, '$1redacted@')
     .replace(/avk_[0-9a-f]{64}/gi, 'avk_redacted')
+    .replace(/avs_[0-9a-f]{64}/gi, 'avs_redacted')
+    .replace(/avr_[0-9a-f]{64}/gi, 'avr_redacted')
+    .replace(/avm_[0-9a-f]{64}/gi, 'avm_redacted')
 }
 
 export function sanitizeDbError(error: unknown, code = 'DATABASE_UNREACHABLE'): AuthvoraError {

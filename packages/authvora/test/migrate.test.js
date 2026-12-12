@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { createAuthvora } from 'authvora/server'
 
 for (const key of Object.keys(process.env)) {
-  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG)_/.test(key)) delete process.env[key]
+  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
 }
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -44,7 +44,7 @@ function cliEnv(databaseUrl) {
   env.AUTHVORA_SECOND_FACTORS = ''
   env.AUTHVORA_MODE = 'test'
   for (const key of Object.keys(env)) {
-    if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG)_/.test(key)) delete env[key]
+    if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete env[key]
   }
   env.AUTHVORA_JWT_SECRET = ''
   return env

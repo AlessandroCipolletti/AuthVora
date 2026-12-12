@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, and login abuse protection are implemented. MCP is not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md). Login abuse is [login-abuse.md](login-abuse.md). Auth modes are [auth-modes.md](auth-modes.md).
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, and MCP OAuth are implemented. Webhooks are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md). Login abuse is [login-abuse.md](login-abuse.md). MCP OAuth is [mcp.md](mcp.md). Auth modes are [auth-modes.md](auth-modes.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -111,6 +111,10 @@ Config on `createAuthvora` wins over the environment.
 | `createPersonalTenantOnSignup` | — | true when `tenancy` is on. No env key |
 | `loginAbuse.maxFailures` | `AUTHVORA_LOGIN_ABUSE_MAX_FAILURES` | 10, when `login-abuse-protection` is on |
 | `loginAbuse.windowMinutes` | `AUTHVORA_LOGIN_ABUSE_WINDOW_MINUTES` | 15 |
+| `mcp.scopes` | `AUTHVORA_MCP_SCOPES` | empty, when `mcp-oauth` is on. Passing `mcp` replaces the MCP env keys |
+| `mcp.publicBaseUrl` | `AUTHVORA_MCP_PUBLIC_BASE_URL` | unset. Discovery falls back to the request origin |
+| `mcp.loginUrl` | `AUTHVORA_MCP_LOGIN_URL` | unset. Required to authorize without a browser session |
+| `mcp.redirectOrigins` | `AUTHVORA_MCP_REDIRECT_ORIGINS` | empty. Loopback client redirects stay allowed |
 
 The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
 
@@ -129,4 +133,4 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 - Do not store a tenant API secret in the host database. Rotate it with AuthVora. The feature is `tested`.
 - Do not hand-roll account disable, delete, or GDPR export. `account-lifecycle` is `tested`.
 - Do not hand-roll platform-admin user search. `admin-users` is `tested`. It has no billing fields.
-- Do not enable MCP from this page. It is not `tested`.
+- Do not reimplement the MCP authorization server. `mcp-oauth` is `tested`. Webhooks are not.

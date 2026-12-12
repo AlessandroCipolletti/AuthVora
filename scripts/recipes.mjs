@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createAuthvoraHandler } from 'authvora/http'
+import { createPkce, mcpAuthorizeUrl, readAuthorizationRedirect } from 'authvora/mcp'
 import { createAuthvora } from 'authvora/server'
 import { createFakeMailer, createFakeOAuth, createFakeWebAuthn, totpCode } from 'authvora/testing'
 
@@ -17,6 +18,7 @@ function base(extra) {
     loginMethods: ['password'],
     oauth: {},
     webauthn: {},
+    mcp: {},
     totpPolicy: 'off',
     jwtSecret: SECRET,
     bcryptCost: 4,
@@ -704,6 +706,104 @@ async function cookieCsrf() {
   }
 }
 
+async function mcpLoopback() {
+  const auth = createAuthvora(
+    base({
+      features: ['mcp-oauth'],
+      mcp: {
+        scopes: 'docs:read',
+        publicBaseUrl: 'http://127.0.0.1',
+        loginUrl: 'http://127.0.0.1/login',
+        redirectOrigins: [],
+      },
+    }),
+  )
+  try {
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const signup = await handler(
+      new Request('http://127.0.0.1/v1/signup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'ada@example.com',
+          password: 'Password1',
+          acceptedTermsAndPrivacy: true,
+        }),
+      }),
+    )
+    const session = await signup.json()
+    if (signup.status !== 201 || !session.accessToken) throw new Error('mcp')
+    const registered = await handler(
+      new Request('http://127.0.0.1/mcp/oauth/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: ['http://127.0.0.1:7779/oauth/callback'] }),
+      }),
+    )
+    const client = await registered.json()
+    if (registered.status !== 201 || !client.client_id) throw new Error('mcp')
+    const pkce = createPkce()
+    const authorize = await handler(
+      new Request(
+        mcpAuthorizeUrl({
+          issuer: 'http://127.0.0.1',
+          clientId: client.client_id,
+          redirectUri: 'http://127.0.0.1:7779/oauth/callback',
+          codeChallenge: pkce.challenge,
+          state: 'state-state-state-state',
+          scope: 'docs:read',
+        }),
+        { headers: { authorization: `Bearer ${session.accessToken}` } },
+      ),
+    )
+    const redirected = readAuthorizationRedirect(authorize.headers.get('location') ?? '')
+    if (authorize.status !== 302 || !redirected.code || redirected.state !== 'state-state-state-state') throw new Error('mcp')
+    const tokenResponse = await handler(
+      new Request('http://127.0.0.1/mcp/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          client_id: client.client_id,
+          redirect_uri: 'http://127.0.0.1:7779/oauth/callback',
+          code: redirected.code,
+          code_verifier: pkce.verifier,
+        }),
+      }),
+    )
+    const token = await tokenResponse.json()
+    if (tokenResponse.status !== 200 || !token.refresh_token) throw new Error('mcp')
+    const refreshed = await auth.mcp.token({
+      grant_type: 'refresh_token',
+      client_id: client.client_id,
+      refresh_token: token.refresh_token,
+    })
+    if (refreshed.refresh_token === token.refresh_token) throw new Error('mcp')
+    const revoked = await handler(
+      new Request('http://127.0.0.1/mcp/oauth/revoke', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: refreshed.refresh_token, client_id: client.client_id }),
+      }),
+    )
+    if (revoked.status !== 200) throw new Error('mcp')
+    let reused = false
+    try {
+      await auth.mcp.token({
+        grant_type: 'refresh_token',
+        client_id: client.client_id,
+        refresh_token: refreshed.refresh_token,
+      })
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
+      reused = code === 'MCP_GRANT_INVALID'
+    }
+    if (!reused) throw new Error('mcp')
+  } finally {
+    await auth.close()
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
@@ -718,6 +818,7 @@ const scenarios = [
   ['admin-search', adminSearch],
   ['lockout-and-recover', lockoutAndRecover],
   ['cookie-csrf', cookieCsrf],
+  ['mcp-loopback', mcpLoopback],
 ]
 
 for (const [name, run] of scenarios) {

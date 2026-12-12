@@ -113,6 +113,16 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
   checks.push(...oauthConfigChecks(config))
   checks.push(...factorConfigChecks(config))
 
+  if (config.mode !== 'test' && config.features.includes('mcp-oauth') && !config.mcp.publicBaseUrl) {
+    checks.push({
+      id: 'mcp-public-base',
+      ok: false,
+      severity: 'warning',
+      code: 'MCP_PUBLIC_BASE_MISSING',
+      detail: 'mcp-oauth is on without AUTHVORA_MCP_PUBLIC_BASE_URL. Discovery uses the request origin.',
+    })
+  }
+
   if (config.mode !== 'test' && !config.features.includes('login-abuse-protection')) {
     checks.push({
       id: 'login-abuse',

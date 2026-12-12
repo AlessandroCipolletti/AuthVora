@@ -14,6 +14,7 @@ import {
   type SecondFactor,
 } from './features/registry.js'
 import { assertSupportedDatabaseUrl, isSqliteUrl, type SqliteImplementation } from './storage/driver.js'
+import { cleanIssuer, cleanLoginUrl, parseRedirectOrigins, parseScopeList } from './mcp/urls.js'
 import { cleanOrigin, cleanRpId, registrableDomain, rpIdMatchesOrigin, type WebAuthnSettings } from './webauthn/rp.js'
 
 export type AuthvoraMode = 'test' | 'development' | 'production'
@@ -44,6 +45,13 @@ export interface PasswordResetSettings {
 export interface LoginAbuseSettings {
   maxFailures: number
   windowMinutes: number
+}
+
+export interface McpSettings {
+  scopes: readonly string[]
+  publicBaseUrl?: string
+  loginUrl?: string
+  redirectOrigins: readonly string[]
 }
 
 export interface AuthvoraConfigInput {
@@ -100,6 +108,13 @@ export interface AuthvoraConfigInput {
   emailOtpAllowSignup?: boolean
   /** When tenancy is enabled, signup creates a personal tenant unless this is false. Default true. */
   createPersonalTenantOnSignup?: boolean
+  /** When set, replaces MCP OAuth environment variables. Omit it to read them. */
+  mcp?: {
+    scopes?: string | readonly string[]
+    publicBaseUrl?: string
+    loginUrl?: string
+    redirectOrigins?: string | readonly string[]
+  }
 }
 
 export interface ResolvedConfig {
@@ -133,6 +148,7 @@ export interface ResolvedConfig {
   totpPepper?: string
   emailOtpAllowSignup: boolean
   createPersonalTenantOnSignup: boolean
+  mcp: McpSettings
 }
 
 const WEAK_SECRETS = new Set(['secret', 'password', 'changeme', 'authvora', 'test', 'jwt', 'change-me'])
@@ -242,6 +258,10 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     loginAbuseMaxFailures: config.loginAbuse.maxFailures,
     loginAbuseWindowMinutes: config.loginAbuse.windowMinutes,
     hasCaptchaVerify: typeof config.hooks.captchaVerify === 'function',
+    mcpScopes: [...config.mcp.scopes],
+    mcpPublicBaseUrl: config.mcp.publicBaseUrl ?? null,
+    mcpLoginUrl: config.mcp.loginUrl ?? null,
+    mcpRedirectOrigins: [...config.mcp.redirectOrigins],
   }
 }
 
@@ -328,6 +348,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const totpPepper = cleanSecret(input.totpPepper !== undefined ? input.totpPepper : env.AUTHVORA_TOTP_PEPPER)
   const emailOtpAllowSignup = resolveBool(input.emailOtpAllowSignup, env.AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP, false, 'AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP')
   const createPersonalTenantOnSignup = input.createPersonalTenantOnSignup !== false
+  const mcp = resolveMcp(input, env)
   const needsVerificationMail = features.includes('email-verification') && !skipEmailVerification && !logAuthEmailsToConsole
   const needsResetMail = features.includes('password-reset') && !logAuthEmailsToConsole
   if ((needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
@@ -364,6 +385,24 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     totpPepper,
     emailOtpAllowSignup,
     createPersonalTenantOnSignup,
+    mcp,
+  }
+}
+
+function resolveMcp(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv): McpSettings {
+  if (input.mcp) {
+    return {
+      scopes: parseScopeList(input.mcp.scopes, 'INVALID_CONFIG'),
+      publicBaseUrl: cleanIssuer(input.mcp.publicBaseUrl),
+      loginUrl: cleanLoginUrl(input.mcp.loginUrl),
+      redirectOrigins: parseRedirectOrigins(input.mcp.redirectOrigins),
+    }
+  }
+  return {
+    scopes: parseScopeList(env.AUTHVORA_MCP_SCOPES, 'INVALID_CONFIG'),
+    publicBaseUrl: cleanIssuer(env.AUTHVORA_MCP_PUBLIC_BASE_URL),
+    loginUrl: cleanLoginUrl(env.AUTHVORA_MCP_LOGIN_URL),
+    redirectOrigins: parseRedirectOrigins(env.AUTHVORA_MCP_REDIRECT_ORIGINS),
   }
 }
 

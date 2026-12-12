@@ -18,6 +18,7 @@ const ALLOWED = {
   'account-lifecycle': ['lifecycle.test.js'],
   'admin-users': ['lifecycle.test.js'],
   'login-abuse-protection': ['abuse.test.js'],
+  'mcp-oauth': ['mcp.test.js'],
 }
 
 test('tested capabilities match the allowlist and the agent copy', () => {

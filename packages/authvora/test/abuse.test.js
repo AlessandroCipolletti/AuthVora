@@ -5,7 +5,7 @@ import { createAuthvora } from 'authvora/server'
 import { createFakeMailer, totpCode } from 'authvora/testing'
 
 for (const key of Object.keys(process.env)) {
-  if (key === 'AUTHVORA_AUTH_MODE' || key.startsWith('AUTHVORA_LOGIN_ABUSE_')) delete process.env[key]
+  if (key === 'AUTHVORA_AUTH_MODE' || key.startsWith('AUTHVORA_LOGIN_ABUSE_') || key.startsWith('AUTHVORA_MCP_')) delete process.env[key]
 }
 
 const SECRET = 'test-secret-test-secret-test-secret'

@@ -345,3 +345,63 @@ CREATE INDEX IF NOT EXISTS idx_authvora_auth_attempts_locked ON authvora_auth_at
 export function authAttemptsSchemaSql(dialect: SchemaDialect): string {
   return dialectSql(AUTH_ATTEMPTS_SCHEMA_SQL, dialect)
 }
+
+/**
+ * MCP OAuth clients, authorization sessions, and refresh tokens.
+ * Authorization codes and refresh tokens are SHA-256 hashes. A confidential
+ * client secret is stored as a hash. Public clients leave that column null.
+ */
+export const MCP_OAUTH_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_mcp_oauth_clients (
+  id VARCHAR(128) PRIMARY KEY,
+  client_id VARCHAR(128) NOT NULL UNIQUE,
+  client_name VARCHAR(80),
+  redirect_uris TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  token_endpoint_auth_method VARCHAR(32) NOT NULL,
+  client_secret_hash VARCHAR(128),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS authvora_mcp_authorization_sessions (
+  id VARCHAR(128) PRIMARY KEY,
+  authorization_code_hash VARCHAR(128) UNIQUE,
+  client_id VARCHAR(128) NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  code_challenge VARCHAR(128) NOT NULL,
+  code_challenge_method VARCHAR(16) NOT NULL,
+  state TEXT,
+  state_hash VARCHAR(128),
+  resource TEXT,
+  scopes TEXT NOT NULL,
+  user_id VARCHAR(128),
+  status VARCHAR(32) NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_mcp_authorization_sessions_client ON authvora_mcp_authorization_sessions (client_id);
+CREATE INDEX IF NOT EXISTS idx_authvora_mcp_authorization_sessions_expires ON authvora_mcp_authorization_sessions (expires_at);
+CREATE TABLE IF NOT EXISTS authvora_mcp_refresh_tokens (
+  id VARCHAR(128) PRIMARY KEY,
+  token_hash VARCHAR(128) NOT NULL UNIQUE,
+  token_family_id VARCHAR(128) NOT NULL,
+  client_id VARCHAR(128) NOT NULL,
+  user_id VARCHAR(128) NOT NULL,
+  scopes TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  rotated_at TEXT,
+  replaced_by_token_id VARCHAR(128),
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_mcp_refresh_tokens_family ON authvora_mcp_refresh_tokens (token_family_id);
+CREATE INDEX IF NOT EXISTS idx_authvora_mcp_refresh_tokens_expires ON authvora_mcp_refresh_tokens (expires_at);
+`
+
+export function mcpOauthSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(MCP_OAUTH_SCHEMA_SQL, dialect)
+}

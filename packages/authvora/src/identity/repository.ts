@@ -465,17 +465,19 @@ export class IdentityRepository {
       tenantId: event.tenantId ?? null,
       targetUserId: event.targetUserId ?? null,
       inviteId: event.inviteId ?? null,
+      clientId: event.clientId ?? null,
     }
+    const actor = event.userId.length > 0 ? event.userId : null
     await this.store.db.run(
       `INSERT INTO authvora_audit_logs (
         id, actor_user_id, action, target_type, target_id, metadata_json, ip, user_agent, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         event.eventId,
-        event.userId,
+        actor,
         event.event,
-        event.tenantId ? 'tenant' : event.sessionId ? 'session' : 'user',
-        event.tenantId ?? event.sessionId ?? event.userId,
+        event.clientId ? 'mcp_client' : event.tenantId ? 'tenant' : event.sessionId ? 'session' : 'user',
+        event.clientId ?? event.tenantId ?? event.sessionId ?? actor,
         JSON.stringify(metadata),
         clip(context.ip, 64),
         clip(context.userAgent, 512),

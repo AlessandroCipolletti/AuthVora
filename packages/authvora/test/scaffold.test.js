@@ -5,13 +5,13 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createAuthvoraHandler } from 'authvora/http'
 import { readManifest } from 'authvora/manifest'
-import { createMcpServer } from 'authvora/mcp'
+import { createPkce, mcpAuthorizeUrl } from 'authvora/mcp'
 import { NOT_IMPLEMENTED, createAuthvora } from 'authvora/server'
 import { createTestContext } from 'authvora/testing'
 import { AUTHVORA_TYPES_VERSION } from 'authvora/types'
 
 for (const key of Object.keys(process.env)) {
-  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG)_/.test(key)) delete process.env[key]
+  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
 }
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -19,7 +19,16 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 test('public exports resolve', () => {
   assert.equal(typeof createAuthvora, 'function')
   assert.equal(typeof createAuthvoraHandler, 'function')
-  assert.equal(typeof createMcpServer, 'function')
+  assert.equal(typeof createPkce, 'function')
+  assert.equal(typeof mcpAuthorizeUrl, 'function')
+  assert.equal(createPkce().challenge.length, 43)
+  assert.match(mcpAuthorizeUrl({
+    issuer: 'http://127.0.0.1',
+    clientId: 'avc_0123456789abcdef0123456789abcdef',
+    redirectUri: 'http://127.0.0.1:7779/oauth/callback',
+    codeChallenge: 'a'.repeat(43),
+    state: 'state-state-state-state',
+  }), /\/mcp\/oauth\/authorize\?/)
   assert.equal(typeof readManifest, 'function')
   assert.equal(typeof createTestContext, 'function')
   assert.equal(AUTHVORA_TYPES_VERSION, 0)
@@ -33,14 +42,10 @@ test('createAuthvora requires a database URL', () => {
   )
 })
 
-test('handler requires an AuthVora instance and mcp stays unimplemented', () => {
+test('handler requires an AuthVora instance', () => {
   assert.throws(
     () => createAuthvoraHandler(),
     (error) => error instanceof Error && 'code' in error && error.code === 'INVALID_CONFIG',
-  )
-  assert.throws(
-    () => createMcpServer(),
-    (error) => error instanceof Error && 'code' in error && error.code === 'NOT_IMPLEMENTED',
   )
 })
 

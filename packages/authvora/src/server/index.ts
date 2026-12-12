@@ -36,9 +36,21 @@ export type {
   SessionSummary,
   SignupInput,
   UpdateProfileInput,
+  McpAuthorizeContinueInput,
+  McpScopesInput,
   VerificationSendResult,
   VerifiedAccess,
 } from '../identity/types.js'
+export type {
+  McpAccess,
+  McpAuthMethod,
+  McpAuthorizeInput,
+  McpClientRegistration,
+  McpContinueInput,
+  McpRedirect,
+  McpTokenResult,
+} from '../mcp/types.js'
+export type { McpAuthorizationServerMetadata } from '../mcp/urls.js'
 export {
   assertEmailVerificationUnlocked,
   emailVerificationStatus,

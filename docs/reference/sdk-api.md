@@ -1,6 +1,6 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, and login abuse protection are the methods below. MCP is not part of this surface yet. `toPayvoraAuthenticate` is exported from the same module.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, and MCP OAuth are the methods below. `toPayvoraAuthenticate` is exported from the same module.
 
 `createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code.
 
@@ -160,6 +160,14 @@ Present on every instance. Calls throw `FEATURE_DISABLED` until `admin-users` is
 
 `admin.users.search(accessToken, { q, cursor, limit })` returns `{ users, nextCursor }`. `admin.users.get(accessToken, userId)` returns one user. A caller who is not a platform admin receives `ADMIN_REQUIRED`.
 
+## `mcp`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `mcp-oauth` is enabled. See [MCP OAuth](../agents/mcp.md).
+
+`metadata(issuer)` returns the authorization-server discovery document. `register(body)` creates a client. The body uses OAuth snake_case. `authorize({ issuer, accessToken, query })` and `continueAuthorization({ issuer, accessToken, sessionId })` return `{ location }`. `token(body, authorizationHeader?)` returns the token response. `revoke(body, authorizationHeader?)` returns `{}`. `verifyAccess(token)` returns `{ userId, clientId, scopes, expiresAt }` or `null`. A disabled, blacklisted, or deleted user throws `ACCOUNT_DISABLED`. That token is not a browser session. `sessions.verifyAccess` rejects it.
+
+Passing `mcp` replaces `AUTHVORA_MCP_*`. `authvora/mcp` exports `createPkce`, `pkceChallenge`, `authorizationServerMetadata`, `mcpAuthorizeUrl`, and `readAuthorizationRedirect`.
+
 ## Issued session
 
 ```ts
@@ -181,4 +189,4 @@ Present on every instance. Calls throw `FEATURE_DISABLED` until `admin-users` is
 
 From `authvora/http`. Returns `(request: Request) => Promise<Response>`. See [REST API](rest-api.md) and [Host integration](../agents/host-integration.md).
 
-`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret, the TOTP pepper, OAuth client secrets, or the Apple private key. It reports `hasTotpPepper`, `webauthnRpId`, `webauthnOrigin`, and `webauthnDerived`.
+`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret, the TOTP pepper, OAuth client secrets, or the Apple private key. It reports `hasTotpPepper`, `webauthnRpId`, `webauthnOrigin`, `webauthnDerived`, `mcpScopes`, `mcpPublicBaseUrl`, `mcpLoginUrl`, and `mcpRedirectOrigins`. The MCP fields are not secrets.

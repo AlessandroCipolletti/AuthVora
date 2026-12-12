@@ -37,7 +37,7 @@ export function createAuthvoraHandler(options?: AuthvoraHandlerOptions): (reques
       const url = new URL(request.url)
       const path = base && url.pathname.startsWith(base) ? url.pathname.slice(base.length) || '/' : url.pathname
       const body = await readBody(request, path)
-      return await route(options, authvora, request, path, body)
+      return await route(options, authvora, request, path, body, base)
     } catch (error) {
       const location = redirectLocation(error)
       if (location) return redirect(location)
@@ -52,7 +52,11 @@ async function route(
   request: Request,
   path: string,
   body: unknown,
+  base: string,
 ): Promise<Response> {
+  if (path === '/.well-known/oauth-authorization-server' || path.startsWith('/mcp/oauth/')) {
+    return mcpHttp(authvora, request, path, body, base)
+  }
   if (path === '/v1/login-methods' || path.startsWith('/v1/oauth/')) {
     return oauthHttp(options, authvora, request, path, body)
   }
@@ -655,6 +659,58 @@ function callbackResponse(result: OAuthCallbackResult): Response {
   return json(result.body, 200)
 }
 
+async function mcpHttp(authvora: Authvora, request: Request, path: string, body: unknown, base: string): Promise<Response> {
+  if (!authvora.features.selected.includes('mcp-oauth')) {
+    throw new AuthvoraError('FEATURE_DISABLED', 'Feature mcp-oauth is not enabled.')
+  }
+  const method = request.method.toUpperCase()
+  const issuer = mcpIssuer(authvora, request, base)
+  if (path === '/.well-known/oauth-authorization-server') {
+    if (method !== 'GET' && method !== 'HEAD') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.mcp.metadata(issuer), 200)
+  }
+  if (path === '/mcp/oauth/register') {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.mcp.register(body), 201)
+  }
+  if (path === '/mcp/oauth/authorize') {
+    if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    const token = accessToken(request, body, authvora.transport())
+    const result = await authvora.mcp.authorize({ issuer, accessToken: token || undefined, query: queryRecord(request) })
+    return redirect(result.location)
+  }
+  if (path === '/mcp/oauth/continue') {
+    if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    const token = accessToken(request, body, authvora.transport())
+    const sessionId = new URL(request.url).searchParams.get('sessionId') ?? ''
+    const result = await authvora.mcp.continueAuthorization({ issuer, accessToken: token || undefined, sessionId })
+    return redirect(result.location)
+  }
+  if (path === '/mcp/oauth/token') {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.mcp.token(recordLoose(body), request.headers.get('authorization') ?? undefined), 200)
+  }
+  if (path === '/mcp/oauth/revoke') {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.mcp.revoke(recordLoose(body), request.headers.get('authorization') ?? undefined), 200)
+  }
+  return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+}
+
+function mcpIssuer(authvora: Authvora, request: Request, base: string): string {
+  const configured = authvora.redactedConfig().mcpPublicBaseUrl
+  if (typeof configured === 'string' && configured.length > 0) return configured
+  return `${new URL(request.url).origin}${base}`
+}
+
+function queryRecord(request: Request): Record<string, string> {
+  const query: Record<string, string> = {}
+  for (const [key, value] of new URL(request.url).searchParams) {
+    if (query[key] === undefined) query[key] = value
+  }
+  return query
+}
+
 function redirect(location: string): Response {
   return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } })
 }
@@ -683,7 +739,8 @@ async function readBody(request: Request, path: string): Promise<unknown> {
   if (text.length > 20_000) throw new AuthvoraError('INVALID_INPUT', 'Request body is too large.')
   if (!text.trim()) return {}
   const type = request.headers.get('content-type') ?? ''
-  if (type.includes('application/x-www-form-urlencoded') && /^\/v1\/oauth\/[^/]+\/callback$/.test(path)) {
+  const formPath = /^\/v1\/oauth\/[^/]+\/callback$/.test(path) || path === '/mcp/oauth/token' || path === '/mcp/oauth/revoke' || path === '/mcp/oauth/register'
+  if (type.includes('application/x-www-form-urlencoded') && formPath) {
     const params = new URLSearchParams(text)
     const form: Record<string, string> = {}
     for (const [key, value] of params) {

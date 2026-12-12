@@ -27,8 +27,12 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `ADMIN_REQUIRED` | 403 | The caller is signed in and `isAdmin` is false |
 | `USER_NOT_FOUND` | 404 | Admin get was asked for an unknown user id |
 | `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
-| `NOT_IMPLEMENTED` | 501 | MCP and other unfinished entry points |
-| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, tenancy, tenant API keys, account lifecycle, or admin search was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
+| `NOT_IMPLEMENTED` | 501 | Unfinished entry points |
+| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, tenancy, tenant API keys, account lifecycle, admin search, or MCP OAuth was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
+| `MCP_CLIENT_INVALID` | 400 | OAuth client is missing, unknown, or failed client authentication |
+| `MCP_PKCE_INVALID` | 400 | PKCE method is not S256, or the verifier does not match. The authorization code stays usable |
+| `MCP_GRANT_INVALID` | 400 | Authorization code or refresh token is missing, unknown, expired, consumed, or revoked |
+| `MCP_GRANT_REUSED` | 400 | A rotated refresh token was presented again, including after that token's expiry. The refresh family was revoked |
 | `EMAIL_NOT_VERIFIED_LOCKOUT` | 403 | `assertEmailVerificationUnlocked` saw an unverified user past the grace window. Verify itself does not throw this |
 | `RESEND_COOLDOWN` | 429 | Verification mail was sent too recently. `retryAfterSeconds` is on the error and the HTTP body, and HTTP sets `Retry-After` |
 | `INVALID_VERIFICATION_TOKEN` | 400 | Confirm token is missing, unknown, expired, or already used |
@@ -38,7 +42,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `OAUTH_CODE_INVALID` | 400 | Exchange code or provider code is missing, unknown, or expired |
 | `OAUTH_CODE_REUSED` | 400 | Exchange code was already used |
 | `OAUTH_REDIRECT_MISMATCH` | 400 | `redirect_uri` is not an exact allowlist match, or the callback echoed a different redirect than the one stored with state |
-| `OPEN_REDIRECT` | 400 | `returnUrl` is not an exact allowlist match |
+| `OPEN_REDIRECT` | 400 | `returnUrl` is not an exact allowlist match, or an MCP client or continue-hook redirect is not loopback and not an allowlisted origin |
 | `OAUTH_EMAIL_REQUIRED` | 400 | The provider did not return a usable email. GitHub requires one on every login |
 | `OAUTH_EMAIL_IN_USE` | 409 | The email belongs to a user and the provider subject is new |
 | `OAUTH_IDENTITY_IN_USE` | 409 | That provider subject is already linked to another user |

@@ -444,9 +444,10 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
       'POST /mcp/oauth/revoke',
     ],
     events: ['mcp.client_registered', 'mcp.token_issued', 'mcp.token_revoked'],
-    config: ['mcp.scopes', 'mcp.publicBaseUrl'],
-    env: ['AUTHVORA_MCP_SCOPES', 'AUTHVORA_MCP_PUBLIC_BASE_URL'],
+    config: ['mcp.scopes', 'mcp.publicBaseUrl', 'mcp.loginUrl', 'mcp.redirectOrigins'],
+    env: ['AUTHVORA_MCP_SCOPES', 'AUTHVORA_MCP_PUBLIC_BASE_URL', 'AUTHVORA_MCP_LOGIN_URL', 'AUTHVORA_MCP_REDIRECT_ORIGINS'],
     capabilities: ['mcp-oauth'],
+    docs: 'docs/agents/mcp.md',
   }),
   webhooks: feature({
     id: 'webhooks',

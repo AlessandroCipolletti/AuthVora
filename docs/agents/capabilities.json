@@ -75,6 +75,11 @@
       "id": "login-abuse-protection",
       "status": "tested",
       "tests": ["abuse.test.js"]
+    },
+    {
+      "id": "mcp-oauth",
+      "status": "tested",
+      "tests": ["mcp.test.js"]
     }
   ]
 }

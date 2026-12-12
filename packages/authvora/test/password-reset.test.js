@@ -10,7 +10,7 @@ import { createAuthvora } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
 
 for (const key of Object.keys(process.env)) {
-  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG)_/.test(key)) delete process.env[key]
+  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
 }
 
 const SECRET = 'test-secret-test-secret-test-secret'

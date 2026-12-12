@@ -8,6 +8,9 @@ import type { AdminUserPage, GdprExport } from '../account/types.js'
 import { ApiKeyService } from '../api-keys/service.js'
 import type { ApiKeyMeta, ApiKeyPrincipal, ApiKeyRotation } from '../api-keys/types.js'
 import { TenancyService } from '../tenancy/service.js'
+import { McpOAuthService } from '../mcp/service.js'
+import type { McpAccess, McpAuthorizeInput, McpClientRegistration, McpContinueInput, McpRedirect, McpTokenResult } from '../mcp/types.js'
+import type { McpAuthorizationServerMetadata } from '../mcp/urls.js'
 import { OAuthService } from '../oauth/service.js'
 import { TotpService } from '../totp/service.js'
 import { PasskeyService, type PasskeyRegisterResult, type PasskeySummary } from '../webauthn/service.js'
@@ -144,6 +147,16 @@ export class Authvora {
     }
   }
 
+  readonly mcp: {
+    metadata: (issuer: string) => Promise<McpAuthorizationServerMetadata>
+    register: (body: unknown) => Promise<McpClientRegistration>
+    authorize: (input: McpAuthorizeInput) => Promise<McpRedirect>
+    continueAuthorization: (input: McpContinueInput) => Promise<McpRedirect>
+    token: (body: unknown, authorizationHeader?: string) => Promise<McpTokenResult>
+    revoke: (body: unknown, authorizationHeader?: string) => Promise<Record<string, never>>
+    verifyAccess: (token: string) => Promise<McpAccess | null>
+  }
+
   readonly oauth: {
     status: (provider: string) => OAuthProviderStatus
     authorize: (provider: string, input?: OAuthAuthorizeInput) => Promise<{ authorizationUrl: string }>
@@ -168,6 +181,7 @@ export class Authvora {
     const runTenancy = <T>(fn: (tenants: TenancyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withTenancy(fn))
     const runAccount = <T>(fn: (account: AccountService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withAccount(fn))
     const runApiKeys = <T>(fn: (apiKeys: ApiKeyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withApiKeys(fn))
+    const runMcp = <T>(fn: (mcp: McpOAuthService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withMcp(fn))
     this.users = {
       signup: (input, context) => run((service) => service.signup(input, context)),
       login: (input, context) => run((service) => service.login(input, context)),
@@ -245,6 +259,15 @@ export class Authvora {
         search: (accessToken, input) => runAccount((account) => account.searchUsers(accessToken, input)),
         get: (accessToken, userId) => runAccount((account) => account.getUser(accessToken, userId)),
       },
+    }
+    this.mcp = {
+      metadata: (issuer) => runMcp(async (mcp) => mcp.metadata(issuer)),
+      register: (body) => runMcp((mcp) => mcp.register(body)),
+      authorize: (input) => runMcp((mcp) => mcp.authorize(input)),
+      continueAuthorization: (input) => runMcp((mcp) => mcp.continueAuthorization(input)),
+      token: (body, authorizationHeader) => runMcp((mcp) => mcp.token(body, authorizationHeader)),
+      revoke: (body, authorizationHeader) => runMcp((mcp) => mcp.revoke(body, authorizationHeader)),
+      verifyAccess: (token) => runMcp((mcp) => mcp.verifyAccess(token)),
     }
     this.oauth = {
       status: (provider) => oauthStatus(this.#config, provider),
@@ -346,6 +369,12 @@ export class Authvora {
     const store = await this.#readyStore()
     const identity = new IdentityService(store, this.#config)
     return fn(new ApiKeyService(store, this.#config, identity))
+  }
+
+  async #withMcp<T>(fn: (mcp: McpOAuthService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new McpOAuthService(store, this.#config, identity))
   }
 
   async #withOAuth<T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> {

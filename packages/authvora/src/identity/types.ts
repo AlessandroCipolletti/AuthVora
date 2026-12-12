@@ -132,6 +132,9 @@ export type AuthvoraEventName =
   | 'user.disabled'
   | 'user.soft_deleted'
   | 'user.hard_deleted'
+  | 'mcp.client_registered'
+  | 'mcp.token_issued'
+  | 'mcp.token_revoked'
 
 export interface AuthvoraEvent {
   schemaVersion: 1
@@ -147,6 +150,22 @@ export interface AuthvoraEvent {
   tenantId?: string
   targetUserId?: string
   inviteId?: string
+  clientId?: string
+}
+
+export interface McpAuthorizeContinueInput {
+  user: AuthvoraUser
+  clientId: string
+  scopes: readonly string[]
+  authorizationSessionId: string
+  continueUrl: string
+  emailVerificationLockout: boolean
+}
+
+export interface McpScopesInput {
+  userId: string
+  clientId: string
+  requested: readonly string[]
 }
 
 export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset' | 'email_otp' | 'tenant_invite'
@@ -190,4 +209,8 @@ export interface AuthvoraHooks {
   canInviteMembers?: (tenantId: string, actor: TenantActor) => Promise<boolean> | boolean
   resolveActiveTenant?: (user: AuthvoraUser, preferredId: string | null) => Promise<string | null | void> | string | null | void
   captchaVerify?: (input: CaptchaVerifyInput) => Promise<boolean | void> | boolean | void
+  beforeMcpAuthorizeContinue?: (
+    input: McpAuthorizeContinueInput,
+  ) => Promise<{ redirect?: string } | void> | { redirect?: string } | void
+  mcpScopes?: (input: McpScopesInput) => Promise<readonly string[] | void> | readonly string[] | void
 }
