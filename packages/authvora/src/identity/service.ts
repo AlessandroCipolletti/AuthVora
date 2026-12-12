@@ -9,6 +9,17 @@ import { IdentityRepository, type PasswordResetRecord } from './repository.js'
 import type { AuthvoraStore } from '../storage/store.js'
 import { beginMfaChallenge, type MfaChallenge } from '../totp/gate.js'
 import { MfaRepository, TotpRepository } from '../totp/repository.js'
+import {
+  acceptPreparedInvite,
+  lookupTenantAccess,
+  prepareInvite,
+  provisionPersonalTenant,
+  readActiveTenant,
+  resolveSessionTenant,
+  type TenantEffect,
+} from '../tenancy/lifecycle.js'
+import { TenancyRepository } from '../tenancy/repository.js'
+import { cleanInviteToken, cleanTenantId } from '../tenancy/text.js'
 import type {
   AuthvoraEvent,
   AuthvoraEventName,
@@ -45,6 +56,7 @@ type RefreshOutcome =
 
 export class IdentityService {
   private readonly repo: IdentityRepository
+  private readonly tenancy: TenancyRepository
   private readonly totpSecrets: TotpRepository
   private readonly mfaTokens: MfaRepository
 
@@ -53,6 +65,7 @@ export class IdentityService {
     private readonly config: ResolvedConfig,
   ) {
     this.repo = new IdentityRepository(store)
+    this.tenancy = new TenancyRepository(store)
     this.totpSecrets = new TotpRepository(store)
     this.mfaTokens = new MfaRepository(store)
   }
@@ -60,7 +73,15 @@ export class IdentityService {
   async signup(input: SignupInput, context: RequestContext = {}): Promise<IssuedSession> {
     const secret = this.#secret()
     this.#assertPasswordMethod()
-    if (this.config.signupMode === 'inviteOnly') {
+    const tenancyOn = this.config.features.includes('tenancy')
+    if (!tenancyOn && this.config.signupMode === 'inviteOnly') {
+      throw new AuthvoraError('SIGNUP_INVITE_ONLY', 'Signup requires an invite.')
+    }
+    if (!tenancyOn && hasInviteField(input?.inviteToken)) {
+      throw new AuthvoraError('FEATURE_DISABLED', 'Feature tenancy is not enabled.')
+    }
+    const inviteToken = tenancyOn ? readInviteField(input?.inviteToken) : null
+    if (tenancyOn && this.config.signupMode === 'inviteOnly' && !inviteToken) {
       throw new AuthvoraError('SIGNUP_INVITE_ONLY', 'Signup requires an invite.')
     }
     const email = normalizeEmail(input?.email)
@@ -96,7 +117,9 @@ export class IdentityService {
     const verification = this.#verificationForSignup(draft, now, iso)
     const user: AuthvoraUser = { ...draft, emailVerifiedAt: verification.emailVerifiedAt }
     const passwordHash = await hashPassword(password, this.config.bcryptCost)
+    const stagedInvite = inviteToken ? await prepareInvite(this.tenancy, this.config, hashToken(inviteToken), email, hashToken(inviteToken)) : undefined
     const events: AuthvoraEvent[] = []
+    const effects: TenantEffect[] = []
     const outcome: { session?: SessionResult; challenge?: MfaChallenge } = {}
     try {
       await this.repo.transaction(async () => {
@@ -119,7 +142,21 @@ export class IdentityService {
         const created = this.#event('user.created', user.id, iso, { email: user.email })
         await this.repo.audit(created, context)
         events.push(created)
-        const issued = await this.#issueOrChallenge(user, context, ['password'], secret, events)
+        const personal = await this.provisionPersonalTenant(user, context, effects)
+        events.push(...personal)
+        if (stagedInvite) {
+          const accepted = await acceptPreparedInvite(
+            this.tenancy,
+            this.config,
+            stagedInvite,
+            user,
+            context,
+            (event, ctx) => this.repo.audit(event, ctx),
+            effects,
+          )
+          events.push(...accepted.events)
+        }
+        const issued = await this.#issueOrChallenge(user, context, ['password'], secret, events, stagedInvite?.tenantId ?? null)
         outcome.session = issued.session
         outcome.challenge = issued.challenge
         if (verification.mail) await deliverMail(this.config, verification.mail)
@@ -127,7 +164,7 @@ export class IdentityService {
     } catch (error) {
       rethrow(error)
     }
-    return this.#complete(events, outcome.session, outcome.challenge, user)
+    return this.#complete(events, outcome.session, outcome.challenge, user, effects)
   }
 
   async login(input: LoginInput, context: RequestContext = {}): Promise<IssuedSession> {
@@ -324,7 +361,7 @@ export class IdentityService {
     return { ok: true }
   }
 
-  async verifyAccess(accessToken: string): Promise<VerifiedAccess> {
+  async verifyAccess(accessToken: string, options?: { tenantId?: string | null }): Promise<VerifiedAccess> {
     const secret = this.#secret()
     const token = typeof accessToken === 'string' ? accessToken.trim() : ''
     if (!token) throw new AuthvoraError('SESSION_EXPIRED', SESSION_EXPIRED_MESSAGE)
@@ -343,7 +380,8 @@ export class IdentityService {
     if (session.expiresAt <= nowIso) throw new AuthvoraError('SESSION_EXPIRED', SESSION_EXPIRED_MESSAGE)
     const user = await this.repo.findUserById(session.userId)
     if (!user || !accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
-    const verified: VerifiedAccess = { user, sessionId: session.id, tenantId: null, role: null }
+    const placement = await this.#verifiedTenant(user.id, read.claims.tid ?? session.activeTenantId, options?.tenantId)
+    const verified: VerifiedAccess = { user, sessionId: session.id, tenantId: placement.tenantId, role: placement.role }
     if (this.#feature('email-verification')) {
       const status = emailVerificationStatus(user, this.config.emailVerification, this.config.now())
       verified.emailVerificationLockout = status.lockout
@@ -567,12 +605,14 @@ export class IdentityService {
     }
     const user = await this.repo.findUserById(session.userId)
     if (!user || !accountActive(user)) return { kind: 'disabled' }
-    const next = this.#pair(user.id, session.id, secret, now, claims.amr)
+    const placement = await this.#placement(user, session.activeTenantId)
+    const next = this.#pair(user.id, session.id, secret, now, claims.amr, placement.tenantId)
     const rotated = await this.repo.rotateRefresh(session.id, session.refreshTokenHash, hashToken(next.refreshToken), next.refreshExpiresAt, iso)
     if (!rotated) {
       await this.#revokeForReuse(session.id, session.userId, iso, context, events)
       return { kind: 'revoked' }
     }
+    if (placement.tenantId !== session.activeTenantId) await this.repo.setActiveTenant(session.id, placement.tenantId)
     await this.repo.insertAccess(randomUUID(), session.id, hashToken(next.accessToken), next.accessExpiresAt, iso)
     const event = this.#event('session.refreshed', user.id, iso, { sessionId: session.id })
     await this.repo.audit(event, context)
@@ -584,8 +624,8 @@ export class IdentityService {
         refreshToken: next.refreshToken,
         sessionId: session.id,
         user,
-        tenantId: null,
-        role: null,
+        tenantId: placement.tenantId,
+        role: placement.role,
       },
     }
   }
@@ -604,9 +644,10 @@ export class IdentityService {
     amr: string[],
     secret: string,
     events: AuthvoraEvent[],
+    tenantHint: string | null = null,
   ): Promise<{ session?: SessionResult; challenge?: MfaChallenge }> {
     const challenge = await beginMfaChallenge(this.totpSecrets, this.mfaTokens, this.config, user.id, amr)
-    if (!challenge) return { session: await this.#mint(user, context, amr, secret, events) }
+    if (!challenge) return { session: await this.#mint(user, context, amr, secret, events, tenantHint) }
     const iso = this.config.now().toISOString()
     const event = this.#event('mfa.challenged', user.id, iso, { reason: challenge.enrollmentRequired ? 'enroll' : 'verify' })
     await this.repo.audit(event, context)
@@ -619,10 +660,11 @@ export class IdentityService {
     session: SessionResult | undefined,
     challenge: MfaChallenge | undefined,
     created?: AuthvoraUser,
+    effects: TenantEffect[] = [],
   ): Promise<IssuedSession> {
     if (challenge) {
       await this.#flush(events)
-      if (created && this.config.hooks.onUserCreated) await this.config.hooks.onUserCreated(created)
+      await this.#notifyCreated(created, effects)
       throw new AuthvoraError('MFA_REQUIRED', 'A second factor is required.', {
         mfaToken: challenge.token,
         totpRequired: true,
@@ -630,18 +672,27 @@ export class IdentityService {
       })
     }
     if (!session) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
-    return this.#finish(events, session, created)
+    return this.#finish(events, session, created, effects)
   }
 
-  async #mint(user: AuthvoraUser, context: RequestContext, amr: string[], secret: string, events: AuthvoraEvent[]): Promise<SessionResult> {
+  async #mint(
+    user: AuthvoraUser,
+    context: RequestContext,
+    amr: string[],
+    secret: string,
+    events: AuthvoraEvent[],
+    tenantHint: string | null = null,
+  ): Promise<SessionResult> {
     const now = this.config.now()
     const iso = now.toISOString()
     const sessionId = randomUUID()
-    const pair = this.#pair(user.id, sessionId, secret, now, amr)
+    const placement = await this.#placement(user, tenantHint)
+    const pair = this.#pair(user.id, sessionId, secret, now, amr, placement.tenantId)
     await this.repo.insertSession({
       id: sessionId,
       userId: user.id,
       refreshTokenHash: hashToken(pair.refreshToken),
+      activeTenantId: placement.tenantId,
       expiresAt: pair.refreshExpiresAt,
       createdAt: iso,
       context,
@@ -655,12 +706,12 @@ export class IdentityService {
       refreshToken: pair.refreshToken,
       sessionId,
       user,
-      tenantId: null,
-      role: null,
+      tenantId: placement.tenantId,
+      role: placement.role,
     }
   }
 
-  #pair(userId: string, sessionId: string, secret: string, now: Date, amr: string[] | undefined): {
+  #pair(userId: string, sessionId: string, secret: string, now: Date, amr: string[] | undefined, tenantId: string | null = null): {
     accessToken: string
     refreshToken: string
     accessExpiresAt: string
@@ -688,6 +739,10 @@ export class IdentityService {
       accessClaims.amr = methods
       refreshClaims.amr = methods
     }
+    if (tenantId) {
+      accessClaims.tid = tenantId
+      refreshClaims.tid = tenantId
+    }
     return {
       accessToken: signToken(accessClaims, secret),
       refreshToken: signToken(refreshClaims, secret),
@@ -696,10 +751,49 @@ export class IdentityService {
     }
   }
 
-  async #finish(events: AuthvoraEvent[], session: SessionResult, created?: AuthvoraUser): Promise<IssuedSession> {
+  async #finish(events: AuthvoraEvent[], session: SessionResult, created?: AuthvoraUser, effects: TenantEffect[] = []): Promise<IssuedSession> {
     await this.#flush(events)
-    if (created && this.config.hooks.onUserCreated) await this.config.hooks.onUserCreated(created)
+    await this.#notifyCreated(created, effects)
     return this.#enrich(session)
+  }
+
+  async #notifyCreated(created: AuthvoraUser | undefined, effects: TenantEffect[]): Promise<void> {
+    try {
+      if (created && this.config.hooks.onUserCreated) await this.config.hooks.onUserCreated(created)
+    } finally {
+      await this.runTenantEffects(effects)
+    }
+  }
+
+  async provisionPersonalTenant(user: AuthvoraUser, context: RequestContext = {}, effects: TenantEffect[] = []): Promise<AuthvoraEvent[]> {
+    return provisionPersonalTenant(
+      this.tenancy,
+      this.config,
+      user,
+      context,
+      (event, ctx) => this.repo.audit(event, ctx),
+      effects,
+    )
+  }
+
+  async runTenantEffects(effects: TenantEffect[]): Promise<void> {
+    for (const effect of effects) await effect(this.config.hooks)
+  }
+
+  async #placement(user: AuthvoraUser, hint: string | null) {
+    return resolveSessionTenant(this.tenancy, this.config, user, hint)
+  }
+
+  async #verifiedTenant(userId: string, preferred: string | null, requested: string | null | undefined) {
+    if (!this.config.features.includes('tenancy')) return { tenantId: null, role: null }
+    const explicit = requestedTenant(requested)
+    if (explicit) {
+      const access = await lookupTenantAccess(this.tenancy, userId, explicit)
+      if (access.kind === 'missing') throw new AuthvoraError('TENANT_NOT_FOUND', 'Tenant not found.')
+      if (access.kind === 'denied') throw new AuthvoraError('TENANT_FORBIDDEN', 'You do not have access to this tenant.')
+      return { tenantId: explicit, role: access.role }
+    }
+    return readActiveTenant(this.tenancy, userId, preferred)
   }
 
   async #enrich(session: SessionResult): Promise<IssuedSession> {
@@ -825,6 +919,24 @@ function usableReset(found: PasswordResetRecord | undefined, tokenHash: string, 
   if (!hashesEqual(found.tokenHash, tokenHash)) return undefined
   if (found.user.deletedAt || found.user.blacklisted) return undefined
   return found
+}
+
+function hasInviteField(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== ''
+}
+
+function readInviteField(value: unknown): string | null {
+  if (!hasInviteField(value)) return null
+  const token = cleanInviteToken(value)
+  if (!token) throw new AuthvoraError('INVITE_INVALID', 'Invite is invalid.')
+  return token
+}
+
+function requestedTenant(value: string | null | undefined): string | null {
+  if (value === undefined || value === null || value === '') return null
+  const id = cleanTenantId(value)
+  if (!id) throw new AuthvoraError('INVALID_INPUT', 'Tenant id is invalid.')
+  return id
 }
 
 function normalizeEmail(value: unknown): string | null {

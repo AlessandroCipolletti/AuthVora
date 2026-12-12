@@ -443,6 +443,32 @@ async function emailOtpLogin() {
   }
 }
 
+async function inviteMember() {
+  const auth = createAuthvora(base({ features: ['tenancy'] }))
+  try {
+    const ada = await auth.users.signup({
+      email: 'ada@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+      firstName: 'Ada',
+    })
+    if (!ada.tenantId || ada.role !== 'owner') throw new Error('personal')
+    const invited = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' })
+    if (!invited.token || invited.token.length < 20) throw new Error('token')
+    const grace = await auth.users.signup({
+      email: 'grace@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+      inviteToken: invited.token,
+    })
+    if (grace.tenantId !== ada.tenantId || grace.role !== 'member') throw new Error('accept')
+    const page = await auth.tenants.members(ada.accessToken, ada.tenantId)
+    if (!page.members.some((member) => member.email === 'grace@example.com' && member.role === 'member')) throw new Error('member')
+  } finally {
+    await auth.close()
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
@@ -452,6 +478,7 @@ const scenarios = [
   ['passkey-login', passkeyLogin],
   ['totp-enroll-and-verify', totpEnrollAndVerify],
   ['email-otp-login', emailOtpLogin],
+  ['invite-member', inviteMember],
 ]
 
 for (const [name, run] of scenarios) {

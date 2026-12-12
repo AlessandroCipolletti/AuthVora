@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { CORE_FEATURE, FEATURES, FEATURE_IDS, type FeatureId } from '../features/registry.js'
 import type { SqlDriver } from './driver.js'
-import { coreSchemaSql, emailOtpSchemaSql, listCreatedTables, oauthSchemaSql, passkeysSchemaSql, totpSchemaSql } from './schema.js'
+import { coreSchemaSql, emailOtpSchemaSql, listCreatedTables, oauthSchemaSql, passkeysSchemaSql, tenancySchemaSql, totpSchemaSql } from './schema.js'
 import type { AuthvoraStore } from './store.js'
 import { isAuthvoraTable, rowText } from './sql.js'
 
@@ -16,9 +16,10 @@ const BASELINE_VERSIONS: Record<string, number> = {
   passkeys: 1,
   totp: 1,
   'email-otp': 1,
+  tenancy: 1,
 }
 
-const TABLE_BASELINES = ['passkeys', 'totp', 'email-otp'] as const satisfies readonly FeatureId[]
+const TABLE_BASELINES = ['passkeys', 'totp', 'email-otp', 'tenancy'] as const satisfies readonly FeatureId[]
 
 export interface FeatureMigrationState {
   feature: string
@@ -43,6 +44,7 @@ export function baselineSql(feature: string, dialect: SqlDriver['dialect']): str
   if (feature === 'passkeys') return passkeysSchemaSql(dialect)
   if (feature === 'totp') return totpSchemaSql(dialect)
   if (feature === 'email-otp') return emailOtpSchemaSql(dialect)
+  if (feature === 'tenancy') return tenancySchemaSql(dialect)
   return ''
 }
 

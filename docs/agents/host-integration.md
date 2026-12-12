@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, and email OTP are implemented. Tenancy and MCP are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md).
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, and tenancy are implemented. MCP is not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -44,11 +44,11 @@ The CSRF header can be any non-empty value, conventionally `1`. A cross-site HTM
 
 `requireAcceptedTerms` defaults to true. Signup then needs `acceptedTermsAndPrivacy: true`, which sets `termsAcceptedAt`. With email verification off, signup leaves `emailVerifiedAt` null and does not call `sendMail`. With the feature on, signup sends the verification message unless `skipEmailVerification` or `AUTHVORA_SKIP_EMAIL_VERIFICATION` is set.
 
-`signupMode: 'inviteOnly'` rejects signup with `SIGNUP_INVITE_ONLY`. Invite redemption ships with tenancy.
+`signupMode: 'inviteOnly'` rejects signup with `SIGNUP_INVITE_ONLY` until tenancy is on. With tenancy on, password signup accepts `inviteToken`. OAuth, email OTP, and passkey signup stay invite-only.
 
 Unknown email and wrong password both return `INVALID_CREDENTIALS` and the same message. A correct password on a disabled, deleted, or blacklisted user returns `ACCOUNT_DISABLED`.
 
-Session JSON is `{ accessToken, refreshToken, sessionId, user, tenantId: null, role: null }` plus fields from `enrichSession`. `tenantId` and `role` stay null until tenancy. Product fields belong in `enrichSession`, not in the JWT.
+Session JSON is `{ accessToken, refreshToken, sessionId, user, tenantId, role }` plus fields from `enrichSession`. With tenancy off, `tenantId` and `role` stay null. With tenancy on, signup can select a personal tenant or an accepted invite. Product fields belong in `enrichSession`, not in the JWT. The role is not a JWT claim. `tid` is.
 
 JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, and optional `tid`. They do not include email, role, or profile. Verify loads the user from the database, so a disabled account fails even if the token has not expired.
 
@@ -61,10 +61,16 @@ Refresh rotates the refresh token. Presenting a refresh token that was already r
 | Hook | When |
 | --- | --- |
 | `onUserCreated` | After a committed signup |
-| `onEvent` | After each committed `user.created`, `user.updated`, `session.created`, `session.refreshed`, `session.revoked`, `password.changed`, `email.verified`, or `password.reset_requested` |
+| `onEvent` | After each committed identity, OAuth, passkey, TOTP, email OTP, or tenancy event |
 | `enrichSession` | After signup, login, refresh, email confirm, or `sessions.create`. Return extra JSON fields. `accessToken`, `refreshToken`, `user`, and `sessionId` stay canonical |
 | `onSessionIssued` | After enrichment, with the response the caller receives |
-| `sendMail` | Verification, the confirmed notice, and password reset. Required when either mail feature is on, unless the console flag covers it or email verification is skipped |
+| `sendMail` | Verification, the confirmed notice, password reset, email OTP, and optional tenant invites |
+| `onTenantCreated` | After a tenant commit. Requires `tenancy` |
+| `onInviteAccepted` | After an invite creates a membership |
+| `onMemberRemoved` | After a member row is deleted |
+| `onFounderTransferred` | After the founder changes. AuthVora does not call Payvora |
+| `canInviteMembers` | Before an invite is stored, and again when it is accepted. Only `true` allows it |
+| `resolveActiveTenant` | While a session is issued or refreshed. Return `null` to clear `tenantId` |
 
 `onEvent`, `onUserCreated`, `enrichSession`, and `onSessionIssued` run after the database commit. A throw from those hooks does not roll the user or session back. `sendMail` for a new verification message or a reset link runs in the same transaction as the token write. If it throws, that write rolls back. The confirmed notice runs after commit and a failure there does not undo confirm. Keep hooks from calling back into AuthVora. `sessions.create` trusts the host process: it mints a session for a user id and does not check a password.
 
@@ -100,6 +106,7 @@ Config on `createAuthvora` wins over the environment.
 | `totpPolicy` | `AUTHVORA_TOTP_POLICY` | `optional` when `totp` is on, otherwise `off` |
 | `totpPepper` | `AUTHVORA_TOTP_PEPPER` | unset. Required in production when `totp` is on |
 | `emailOtpAllowSignup` | `AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP` | false |
+| `createPersonalTenantOnSignup` | — | true when `tenancy` is on. No env key |
 
 The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
 
@@ -112,4 +119,5 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 - Do not hand-roll email verification or password reset. Both are `tested`.
 - Do not hand-roll Google, Facebook, GitHub, or Apple sign-in. Those features are `tested`.
 - Do not hand-roll passkeys, TOTP, or email OTP. Those features are `tested`.
-- Do not enable tenancy or MCP from this page. They are not `tested`.
+- Do not create organization or workspace tables. Use AuthVora tenancy. It is `tested`.
+- Do not enable MCP from this page. It is not `tested`.

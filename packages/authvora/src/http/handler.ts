@@ -58,6 +58,9 @@ async function route(
   if (path.startsWith('/v1/passkeys') || path.startsWith('/v1/mfa/') || path.startsWith('/v1/login/email-otp')) {
     return factorHttp(options, authvora, request, path, body)
   }
+  if (path.startsWith('/v1/tenants') || path.startsWith('/v1/invites')) {
+    return tenantHttp(options, authvora, request, path, body)
+  }
   const expected = ROUTES[path]
   if (!expected) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
   if (request.method.toUpperCase() !== expected) return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
@@ -74,6 +77,7 @@ async function route(
         lastName: data.lastName as string | null | undefined,
         preferredLanguage: data.preferredLanguage as string | null | undefined,
         acceptedTermsAndPrivacy: data.acceptedTermsAndPrivacy === true,
+        inviteToken: typeof data.inviteToken === 'string' ? data.inviteToken : undefined,
       },
       context,
     )
@@ -103,7 +107,8 @@ async function route(
   if (path === '/v1/verify') {
     const token = accessToken(request, body, transport)
     if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
-    return json(await authvora.sessions.verifyAccess(token), 200)
+    const header = request.headers.get('x-authvora-tenant-id')
+    return json(await authvora.sessions.verifyAccess(token, header ? { tenantId: header } : undefined), 200)
   }
   if (path === '/v1/email/confirm') {
     requireFeature(authvora, 'email-verification')
@@ -183,7 +188,7 @@ function secureNow(request: Request, options: AuthvoraHandlerOptions, transport:
   return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https'
 }
 
-function requireFeature(authvora: Authvora, id: 'email-verification' | 'password-reset'): void {
+function requireFeature(authvora: Authvora, id: 'email-verification' | 'password-reset' | 'tenancy'): void {
   if (!authvora.features.selected.includes(id)) throw new AuthvoraError('FEATURE_DISABLED', `Feature ${id} is not enabled.`)
 }
 
@@ -388,6 +393,79 @@ function sessionEnvelope(
   if (!session) return { status: 200, body: extra, cookies: [] }
   const shaped = presentSession(session, request, options, transport)
   return { status: 200, body: { ...shaped.body, ...extra }, cookies: shaped.cookies }
+}
+
+async function tenantHttp(
+  options: AuthvoraHandlerOptions,
+  authvora: Authvora,
+  request: Request,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  requireFeature(authvora, 'tenancy')
+  const method = request.method.toUpperCase()
+  const transport = authvora.transport()
+  if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
+  const context = requestContext(request)
+  const token = accessToken(request, body, transport)
+  if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+  if (path === '/v1/tenants') {
+    if (method === 'GET') return json(await authvora.tenants.list(token), 200)
+    if (method === 'POST') return json(await authvora.tenants.create(token, record(body), context), 201)
+    return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  }
+  const accept = /^\/v1\/invites\/([^/]+)\/accept$/.exec(path)
+  if (accept) {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.tenants.acceptInvite(token, decodePart(accept[1] ?? ''), context), 200)
+  }
+  if (path.startsWith('/v1/invites')) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+  const transfer = /^\/v1\/tenants\/([^/]+)\/transfer-founder$/.exec(path)
+  if (transfer) {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.tenants.transferFounder(token, decodePart(transfer[1] ?? ''), record(body), context), 200)
+  }
+  const member = /^\/v1\/tenants\/([^/]+)\/members(?:\/([^/]+))?$/.exec(path)
+  if (member) {
+    const tenantId = decodePart(member[1] ?? '')
+    const userId = member[2] ? decodePart(member[2]) : ''
+    if (!userId) {
+      if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+      return json(await authvora.tenants.members(token, tenantId), 200)
+    }
+    if (method === 'PATCH') return json(await authvora.tenants.setRole(token, tenantId, userId, record(body).role, context), 200)
+    if (method === 'DELETE') return json(await authvora.tenants.removeMember(token, tenantId, userId, context), 200)
+    return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  }
+  const inviteAction = /^\/v1\/tenants\/([^/]+)\/invites\/([^/]+)\/(resend|revoke)$/.exec(path)
+  if (inviteAction) {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    const tenantId = decodePart(inviteAction[1] ?? '')
+    const inviteId = decodePart(inviteAction[2] ?? '')
+    if (inviteAction[3] === 'resend') return json(await authvora.tenants.resendInvite(token, tenantId, inviteId, context), 200)
+    return json(await authvora.tenants.revokeInvite(token, tenantId, inviteId, context), 200)
+  }
+  const invites = /^\/v1\/tenants\/([^/]+)\/invites$/.exec(path)
+  if (invites) {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.tenants.invite(token, decodePart(invites[1] ?? ''), record(body), context), 201)
+  }
+  const tenant = /^\/v1\/tenants\/([^/]+)$/.exec(path)
+  if (tenant) {
+    const tenantId = decodePart(tenant[1] ?? '')
+    if (method === 'GET') return json(await authvora.tenants.get(token, tenantId), 200)
+    if (method === 'PATCH') return json(await authvora.tenants.rename(token, tenantId, record(body), context), 200)
+    return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  }
+  return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+}
+
+function decodePart(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
 }
 
 async function oauthHttp(

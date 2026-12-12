@@ -7,6 +7,7 @@ import { IdentityRepository } from '../identity/repository.js'
 import type { IdentityService } from '../identity/service.js'
 import type { AuthvoraEvent, AuthvoraUser, IssuedSession, RequestContext } from '../identity/types.js'
 import { emailOtpUsable } from '../oauth/login-methods.js'
+import type { TenantEffect } from '../tenancy/lifecycle.js'
 import type { AuthvoraStore } from '../storage/store.js'
 import { EmailOtpRepository } from './repository.js'
 
@@ -114,6 +115,7 @@ export class EmailOtpService {
     const consumed = await this.repo.consume(row.id, iso)
     if (!consumed) throw new AuthvoraError('EMAIL_OTP_INVALID', 'Email code is invalid.')
     const events: AuthvoraEvent[] = []
+    const effects: TenantEffect[] = []
     let created: AuthvoraUser | undefined
     if (!user) {
       const draft = blankUser(randomUUID(), email, input.acceptedTermsAndPrivacy === true ? iso : null, iso)
@@ -139,12 +141,17 @@ export class EmailOtpService {
       const createdEvent = this.#event('user.created', user.id, iso, { email })
       await this.users.audit(createdEvent, context)
       events.push(createdEvent)
+      events.push(...(await this.identity.provisionPersonalTenant(user, context, effects)))
     }
     if (!accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', 'This account cannot sign in.')
     const verified = this.#event('email_otp.verified', user.id, iso, { email })
     await this.users.audit(verified, context)
     events.push(verified)
-    return this.identity.finishPrimaryAuth(user, ['email_otp'], context, { events, created })
+    try {
+      return await this.identity.finishPrimaryAuth(user, ['email_otp'], context, { events, created })
+    } finally {
+      await this.identity.runTenantEffects(effects)
+    }
   }
 
   #assertReady(): void {

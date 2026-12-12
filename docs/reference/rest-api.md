@@ -1,6 +1,6 @@
 # REST API
 
-`createAuthvoraHandler` mounts these routes. Email, password, passkey, TOTP, and email OTP routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. Tenancy and MCP are not mounted yet.
+`createAuthvoraHandler` mounts these routes. Email, password, passkey, TOTP, email OTP, and tenancy routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. MCP is not mounted yet.
 
 | Method | Path | Auth | Success |
 | --- | --- | --- | --- |
@@ -33,10 +33,22 @@
 | `DELETE` | `/v1/mfa/totp` | Access token | 200 `{ ok: true }` |
 | `POST` | `/v1/login/email-otp/request` | Public | 200 `{ message }`, same text for every email. Requires `email-otp` |
 | `POST` | `/v1/login/email-otp/verify` | Public code | 200 session, or 401 `MFA_REQUIRED` |
+| `GET` | `/v1/tenants` | Access token | 200 `{ tenants }`. Requires `tenancy` |
+| `POST` | `/v1/tenants` | Access token | 201 `{ tenant }` |
+| `GET` | `/v1/tenants/:id` | Access token | 200 `{ tenant, role, isFounder, canInviteMembers }` |
+| `PATCH` | `/v1/tenants/:id` | Access token | 200 same shape |
+| `GET` | `/v1/tenants/:id/members` | Access token | 200 `{ members, invites }` |
+| `PATCH` | `/v1/tenants/:id/members/:userId` | Access token | 200 `{ member }` |
+| `DELETE` | `/v1/tenants/:id/members/:userId` | Access token | 200 `{ ok: true }` |
+| `POST` | `/v1/tenants/:id/invites` | Access token | 201 `{ invite, token }` |
+| `POST` | `/v1/tenants/:id/invites/:inviteId/resend` | Access token | 200 `{ invite, token }` |
+| `POST` | `/v1/tenants/:id/invites/:inviteId/revoke` | Access token | 200 `{ ok: true }` |
+| `POST` | `/v1/invites/:token/accept` | Access token | 200 tenant access |
+| `POST` | `/v1/tenants/:id/transfer-founder` | Access token | 200 tenant access |
 
 Confirm takes `{ token }`. Resend uses the same access token as `PATCH /v1/me`. Request-reset takes `{ email }`. Reset takes `{ token, password }`. When the feature is off, these four routes return `FEATURE_DISABLED` (404). With `email-verification` on, `POST /v1/verify` also returns `emailVerificationLockout` and `emailVerificationHoursRemaining`. Verify stays 200 after the grace window.
 
-JSON field names are camelCase: `email`, `password`, `acceptedTermsAndPrivacy`, `firstName`, `lastName`, `preferredLanguage`, `accessToken`, `refreshToken`, `token`.
+JSON field names are camelCase: `email`, `password`, `acceptedTermsAndPrivacy`, `firstName`, `lastName`, `preferredLanguage`, `accessToken`, `refreshToken`, `token`, `inviteToken`, `name`, `role`, `userId`. Signup may include `inviteToken` when tenancy is on. `POST /v1/verify` may send `X-Authvora-Tenant-Id` to select another tenant the caller can access. That header does not change the stored session.
 
 Bearer mode reads `Authorization: Bearer` and then a JSON token field. It does not set cookies. Logout sends the access token and the refresh token when both are present. An expired token does not revoke the session.
 
@@ -46,6 +58,6 @@ Cookie mode reads only the cookies named by `cookies.accessName` and `cookies.re
 
 Cookie and `both` mutations require `X-Authvora-CSRF` unless that exception applies. Failure is `CSRF_FAILED`. `GET` does not require it. `POST /v1/oauth/:provider/callback` does not either, because Apple sends `form_post` from another site and the OAuth state is the CSRF token. Exchange and unlink still require the header. See [OAuth](../agents/oauth.md).
 
-Responses send `content-type: application/json` and `cache-control: no-store`. Errors are `{ code, message }`. `MFA_REQUIRED` also returns `mfaToken`, `totpRequired`, and `enrollmentRequired`. See [Errors](errors.md). Passkey, TOTP, and email OTP mutations follow the same CSRF rule as the other mutations. `GET /v1/passkeys` does not.
+Responses send `content-type: application/json` and `cache-control: no-store`. Errors are `{ code, message }`. `MFA_REQUIRED` also returns `mfaToken`, `totpRequired`, and `enrollmentRequired`. See [Errors](errors.md). Passkey, TOTP, email OTP, and tenancy mutations follow the same CSRF rule as the other mutations. `GET /v1/passkeys` and `GET /v1/tenants` do not. Tenant routes are in [Tenancy](../agents/tenancy.md).
 
 The handler does not issue CORS headers. The host does.

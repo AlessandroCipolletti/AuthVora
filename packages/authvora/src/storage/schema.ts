@@ -248,3 +248,62 @@ export function totpSchemaSql(dialect: SchemaDialect): string {
 export function emailOtpSchemaSql(dialect: SchemaDialect): string {
   return dialectSql(EMAIL_OTP_SCHEMA_SQL, dialect)
 }
+
+/** Tenants, members, hashed invites, and member audit. Invite tokens are SHA-256 hashes. */
+export const TENANCY_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_tenants (
+  id VARCHAR(128) PRIMARY KEY,
+  founder_user_id VARCHAR(128) NOT NULL,
+  name VARCHAR(80) NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (founder_user_id) REFERENCES authvora_users (id)
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_tenants_founder ON authvora_tenants (founder_user_id);
+CREATE TABLE IF NOT EXISTS authvora_tenant_members (
+  id VARCHAR(128) PRIMARY KEY,
+  tenant_id VARCHAR(128) NOT NULL,
+  user_id VARCHAR(128) NOT NULL,
+  role VARCHAR(16) NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (tenant_id, user_id),
+  FOREIGN KEY (tenant_id) REFERENCES authvora_tenants (id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_tenant_members_user ON authvora_tenant_members (user_id);
+CREATE TABLE IF NOT EXISTS authvora_tenant_invites (
+  id VARCHAR(128) PRIMARY KEY,
+  tenant_id VARCHAR(128) NOT NULL,
+  email VARCHAR(320) NOT NULL,
+  token_hash VARCHAR(128) NOT NULL UNIQUE,
+  status VARCHAR(16) NOT NULL,
+  invited_by_user_id VARCHAR(128) NOT NULL,
+  expires_at TEXT NOT NULL,
+  last_sent_at TEXT,
+  accepted_by_user_id VARCHAR(128),
+  accepted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (tenant_id, email),
+  FOREIGN KEY (tenant_id) REFERENCES authvora_tenants (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_tenant_invites_email ON authvora_tenant_invites (email);
+CREATE TABLE IF NOT EXISTS authvora_tenant_member_audit (
+  id VARCHAR(128) PRIMARY KEY,
+  tenant_id VARCHAR(128) NOT NULL,
+  actor_user_id VARCHAR(128) NOT NULL,
+  target_user_id VARCHAR(128),
+  target_email VARCHAR(320),
+  invite_id VARCHAR(128),
+  action VARCHAR(64) NOT NULL,
+  metadata_json TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (tenant_id) REFERENCES authvora_tenants (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_tenant_member_audit_tenant ON authvora_tenant_member_audit (tenant_id, created_at);
+`
+
+export function tenancySchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(TENANCY_SCHEMA_SQL, dialect)
+}

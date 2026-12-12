@@ -44,5 +44,19 @@ export {
   isEmailVerificationLockout,
 } from '../email/lockout.js'
 export type { EmailVerificationPolicy, EmailVerificationStatus, EmailVerificationSubject } from '../email/lockout.js'
+export { toPayvoraAuthenticate } from '../tenancy/payvora.js'
+export type {
+  InviteStatus,
+  PayvoraAuthenticateInput,
+  PayvoraAuthenticateResult,
+  Tenant,
+  TenantAccess,
+  TenantActor,
+  TenantInvite,
+  TenantInviteCreated,
+  TenantMember,
+  TenantRole,
+  TenantSummary,
+} from '../tenancy/types.js'
 export { AuthvoraError, NOT_IMPLEMENTED, httpStatusForCode, isAuthvoraError, redactMessage } from '../errors.js'
 export { redactConfig } from '../config.js'

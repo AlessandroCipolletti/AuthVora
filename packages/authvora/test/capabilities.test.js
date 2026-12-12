@@ -13,6 +13,7 @@ const ALLOWED = {
   passkeys: ['passkeys.test.js'],
   totp: ['totp.test.js'],
   'email-otp': ['email-otp.test.js'],
+  tenancy: ['tenancy.test.js'],
 }
 
 test('tested capabilities match the allowlist and the agent copy', () => {

@@ -6,6 +6,7 @@ import { IdentityRepository } from '../identity/repository.js'
 import { IdentityService } from '../identity/service.js'
 import type { AuthvoraEvent, AuthvoraUser, IssuedSession, RequestContext } from '../identity/types.js'
 import type { AuthvoraStore } from '../storage/store.js'
+import type { TenantEffect } from '../tenancy/lifecycle.js'
 import { primaryFactorCount } from '../factors/count.js'
 import { LOGIN_METHOD_FEATURE } from '../features/registry.js'
 import { assertOAuthLogin, oauthStatus } from './login-methods.js'
@@ -143,6 +144,7 @@ export class OAuthService {
         familyName: clipName(profile.familyName),
       }
       const exchange = randomSecret()
+      const effects: TenantEffect[] = []
       const outcome = await this.repo.transaction(async () => {
         const resolved = await this.#resolveUser(id, profile, stateRecord, iso)
         await this.repo.insertExchange({
@@ -154,9 +156,13 @@ export class OAuthService {
           createdAt: iso,
         })
         for (const event of resolved.events) await this.users.audit(event, input.context ?? {})
+        if (resolved.created) {
+          const extra = await this.identity.provisionPersonalTenant(resolved.user, input.context ?? {}, effects)
+          resolved.events.push(...extra)
+        }
         return resolved
       })
-      await this.#flush(outcome.events, outcome.created ? outcome.user : undefined)
+      await this.#flush(outcome.events, outcome.created ? outcome.user : undefined, effects)
       if (returnUrl) {
         const location = new URL(returnUrl)
         location.searchParams.set('code', exchange)
@@ -333,11 +339,15 @@ export class OAuthService {
     return value
   }
 
-  async #flush(events: AuthvoraEvent[], created?: AuthvoraUser): Promise<void> {
-    if (this.config.hooks.onEvent) {
-      for (const event of events) await this.config.hooks.onEvent(event)
+  async #flush(events: AuthvoraEvent[], created?: AuthvoraUser, effects: TenantEffect[] = []): Promise<void> {
+    try {
+      if (this.config.hooks.onEvent) {
+        for (const event of events) await this.config.hooks.onEvent(event)
+      }
+      if (created && this.config.hooks.onUserCreated) await this.config.hooks.onUserCreated(created)
+    } finally {
+      await this.identity.runTenantEffects(effects)
     }
-    if (created && this.config.hooks.onUserCreated) await this.config.hooks.onUserCreated(created)
   }
 
   #event(event: AuthvoraEvent['event'], userId: string, timestamp: string, extra: Partial<AuthvoraEvent> = {}): AuthvoraEvent {

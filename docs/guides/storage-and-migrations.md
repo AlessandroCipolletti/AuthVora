@@ -34,7 +34,7 @@ Those tables store identity data only. There are no billing columns. Email verif
 
 Enabling any of `oauth-google`, `oauth-facebook`, `oauth-github`, or `oauth-apple` applies one shared version `1` baseline. `CREATE TABLE IF NOT EXISTS` makes any subset safe. The tables are `authvora_oauth_identities`, `authvora_oauth_states`, and `authvora_oauth_exchange_codes`. Identities are unique on provider plus subject, and on user plus provider. State and exchange codes are stored as SHA-256 hashes.
 
-`passkeys` creates `authvora_webauthn_credentials` and `authvora_webauthn_challenges`. Challenges are SHA-256 hashes. `totp` creates `authvora_totp_secrets`, `authvora_totp_recovery_codes`, and `authvora_mfa_tokens`. The secret column is ciphertext. Recovery codes and MFA tokens are SHA-256 hashes. `email-otp` creates `authvora_email_login_otps` and stores the code hash. Tenancy and the remaining optional features are registered now. Until their steps ship, migrate records an empty baseline and creates no extra tables.
+`passkeys` creates `authvora_webauthn_credentials` and `authvora_webauthn_challenges`. Challenges are SHA-256 hashes. `totp` creates `authvora_totp_secrets`, `authvora_totp_recovery_codes`, and `authvora_mfa_tokens`. The secret column is ciphertext. Recovery codes and MFA tokens are SHA-256 hashes. `email-otp` creates `authvora_email_login_otps` and stores the code hash. `tenancy` creates `authvora_tenants`, `authvora_tenant_members`, `authvora_tenant_invites`, and `authvora_tenant_member_audit`. Invite tokens are SHA-256 hashes. The remaining optional features are registered now. Until their steps ship, migrate records an empty baseline and creates no extra tables.
 
 `authvora migrate status` reports each baseline. Running migrate again is a no-op. `authvora features list` prints the registry as JSON. `features enable` and `features disable` are not available yet. Set `AUTHVORA_FEATURES`, or pass `features` to `createAuthvora`, and run migrate. Passing `features` wins over the environment variable. The CLI reads the environment, and `--features` overrides it for that command. Disabling a feature does not drop tables. There is no drop-tables command.
 
@@ -42,4 +42,4 @@ Enabling any of `oauth-google`, `oauth-facebook`, `oauth-github`, or `oauth-appl
 
 Store emails in a normalized form before insert. A host can use the same database URL as Payvora or Filevora. AuthVora only creates `authvora_*` tables.
 
-Password signup, login, sessions, email verification, password reset, OAuth, passkeys, TOTP, and email OTP are in [Host integration](../agents/host-integration.md). Tenancy is not implemented.
+Password signup, login, sessions, email verification, password reset, OAuth, passkeys, TOTP, email OTP, and tenancy are in [Host integration](../agents/host-integration.md).

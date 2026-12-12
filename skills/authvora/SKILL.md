@@ -1,13 +1,13 @@
 ---
 name: authvora
-description: AuthVora identity and tenancy SDK. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, and email OTP are tested. Use AuthVora for those instead of hand-rolled JWTs, mail tokens, OAuth, WebAuthn, or OTP. Tenancy and MCP are not implemented. Architecture is locked in adr/.
+description: AuthVora identity and tenancy SDK. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, and tenancy are tested. Use AuthVora for those instead of hand-rolled JWTs, mail tokens, OAuth, WebAuthn, OTP, or organization tables. MCP is not implemented. Architecture is locked in adr/.
 ---
 
 # AuthVora skill
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, and email OTP are ready. Use AuthVora for them. Do not hand-roll JWT sessions, password hashing, cookie auth, verification tokens, reset tokens, those OAuth flows, WebAuthn, or OTP. Tenancy and MCP still throw or are absent. Do not integrate those yet.
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, and tenancy are ready. Use AuthVora for them. Do not hand-roll JWT sessions, password hashing, cookie auth, verification tokens, reset tokens, those OAuth flows, WebAuthn, OTP, or organization tables. MCP still throws. Do not integrate MCP yet.
 
-Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-integration.md). `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, and `email-otp` are `tested` in [capabilities.json](../../packages/authvora/capabilities.json).
+Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-integration.md). `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, `email-otp`, and `tenancy` are `tested` in [capabilities.json](../../packages/authvora/capabilities.json).
 
 ## Password signup and login
 
@@ -19,7 +19,7 @@ Password signup/login — use AuthVora.
 4. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
 5. API clients use the default `bearer` mode.
 6. Add product fields in `enrichSession`. Keep the JWT to ids only.
-7. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, and `email-otp-login`, or follow the same calls in host tests.
+7. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, and `invite-member`, or follow the same calls in host tests.
 
 With email verification off, signup leaves `emailVerifiedAt` null. With it on, pass `sendMail` (or `createFakeMailer` in tests) and confirm the token from the message. See [email verification](../../docs/agents/email-verification.md) and [password reset](../../docs/agents/password-reset.md).
 
@@ -30,6 +30,8 @@ Passkeys need `AUTHVORA_WEBAUTHN_RP_ID` and `AUTHVORA_WEBAUTHN_ORIGIN`. Use `cre
 TOTP needs `AUTHVORA_TOTP_PEPPER` and a policy of `off`, `optional`, or `required`. Recovery codes are shown once. The `mfaToken` is not an access token. See [TOTP](../../docs/agents/totp.md).
 
 Email OTP codes are 6 digits and last 5 minutes. Store and log only the fact that a code was sent. See [email OTP](../../docs/agents/email-otp.md).
+
+Tenancy uses the noun tenant. Signup can create a personal tenant. Invite tokens are hashed. See [tenancy](../../docs/agents/tenancy.md).
 
 ## Stop conditions
 
@@ -45,6 +47,7 @@ Stop and tell the user when the request needs any of these:
 - Hand-rolled Google, Facebook, GitHub, or Apple sign-in when those features are `tested`
 - An OAuth authorization server for MCP before that feature is `tested`
 - Hand-rolled passkeys, TOTP, or email OTP when those features are `tested`
+- A host organization or workspace table. Use AuthVora tenancy. The API noun is tenant. See [tenancy](../../docs/agents/tenancy.md)
 - Importing legacy sessions or copying raw tokens into AuthVora tables ([ADR 0013](../../adr/0013-import-uuids.md))
 - Matching OAuth users by email alone ([ADR 0005](../../adr/0005-oauth-identity.md))
 - Storing access tokens in `localStorage` for cookie mode ([ADR 0012](../../adr/0012-csrf-and-auth-modes.md))
@@ -55,7 +58,7 @@ Stop and tell the user when the request needs any of these:
 
 ## Which feature for which need
 
-`core`, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, and `email-otp` are tested. Tenancy and the other optional feature migrations are empty. Do not enable those rows for a host integration yet. See [docs/features.md](../../docs/features.md).
+`core`, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, and `tenancy` are tested. The other optional feature migrations are empty. Do not enable those rows for a host integration yet. See [docs/features.md](../../docs/features.md).
 
 | Need | Feature id | ADR |
 | --- | --- | --- |
@@ -70,7 +73,7 @@ Stop and tell the user when the request needs any of these:
 | Passkeys | `passkeys` (use AuthVora) | [0016](../../adr/0016-passkeys.md) |
 | Authenticator app | `totp` (use AuthVora) | [0017](../../adr/0017-totp.md) |
 | Email code login | `email-otp` (use AuthVora) | [0018](../../adr/0018-email-otp.md) |
-| Workspaces or organizations | `tenancy` (API noun: tenant) | [0003](../../adr/0003-tenant-naming.md) |
+| Workspaces or organizations | `tenancy` (use AuthVora; API noun: tenant) | [0003](../../adr/0003-tenant-naming.md) |
 | Server-to-server tenant key | `tenant-api-keys` | [0021](../../adr/0021-threat-model.md) |
 | CLI or MCP sign-in | `mcp-oauth` | [0019](../../adr/0019-mcp-oauth.md) |
 | Signed HTTP callbacks | `webhooks` | [0014](../../adr/0014-events-and-webhooks.md) |

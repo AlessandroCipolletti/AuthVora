@@ -8,6 +8,7 @@ import { IdentityRepository } from '../identity/repository.js'
 import type { IdentityService } from '../identity/service.js'
 import type { AuthvoraEvent, AuthvoraMail, AuthvoraUser, IssuedSession, RequestContext } from '../identity/types.js'
 import type { AuthvoraStore } from '../storage/store.js'
+import type { TenantEffect } from '../tenancy/lifecycle.js'
 import {
   CHALLENGE_TTL_MS,
   WEBAUTHN_TIMEOUT_MS,
@@ -142,6 +143,7 @@ export class PasskeyService {
     let summary: PasskeySummary | undefined
     let created: AuthvoraUser | undefined
     const events: AuthvoraEvent[] = []
+    const effects: TenantEffect[] = []
     try {
       await this.repo.transaction(async () => {
         const challenge = await this.repo.consumeChallenge(hashToken(clientData.challenge), 'registration', iso)
@@ -169,6 +171,7 @@ export class PasskeyService {
           const createdEvent = this.#event('user.created', user.id, iso, { email: user.email })
           await this.users.audit(createdEvent, context)
           events.push(createdEvent)
+          events.push(...(await this.identity.provisionPersonalTenant(user, context, effects)))
           created = user
           if (verification.mail) await deliverMail(this.config, verification.mail)
         } else {
@@ -204,8 +207,12 @@ export class PasskeyService {
       await this.#flush(events)
       return { passkey: summary }
     }
-    const session = await this.identity.finishPrimaryAuth(created, ['passkey'], context, { events, created })
-    return { passkey: summary, session }
+    try {
+      const session = await this.identity.finishPrimaryAuth(created, ['passkey'], context, { events, created })
+      return { passkey: summary, session }
+    } finally {
+      await this.identity.runTenantEffects(effects)
+    }
   }
 
   async authenticateBegin(accessToken: string | undefined, input: Record<string, unknown>): Promise<Record<string, unknown>> {

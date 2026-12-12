@@ -1,6 +1,6 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, and email OTP are the methods below. Tenancy and MCP are not part of this surface yet.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, and tenancy are the methods below. MCP is not part of this surface yet. `toPayvoraAuthenticate` is exported from the same module.
 
 `createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code.
 
@@ -40,9 +40,9 @@ Returns a new access token and a new refresh token for the same session id. The 
 
 Accepts an access or refresh token. An unexpired access token revokes that session when its hash is stored. An unexpired refresh token revokes that session even after rotation. Expired, unknown, and unsigned tokens return `{ ok: true }` and do not revoke. HTTP logout tries the access token and the refresh token, then clears cookies.
 
-### `sessions.verifyAccess(accessToken)`
+### `sessions.verifyAccess(accessToken, options?)`
 
-Returns `{ user, sessionId, tenantId: null, role: null }` after checking the signature, the access-token hash, the session row, and the user row. Expired tokens throw `SESSION_EXPIRED`. Revoked sessions throw `SESSION_REVOKED`. A disabled, deleted, or blacklisted user throws `ACCOUNT_DISABLED`.
+Returns `{ user, sessionId, tenantId, role }` after checking the signature, the access-token hash, the session row, and the user row. With tenancy off, `tenantId` and `role` are null. With tenancy on, the result uses the session tenant unless `options.tenantId` is set. That option matches `X-Authvora-Tenant-Id` and does not rewrite the session. Expired tokens throw `SESSION_EXPIRED`. Revoked sessions throw `SESSION_REVOKED`. A disabled, deleted, or blacklisted user throws `ACCOUNT_DISABLED`.
 
 When `email-verification` is enabled, the result also includes `emailVerificationLockout` and `emailVerificationHoursRemaining`. Verify does not throw when the grace window has ended.
 
@@ -133,6 +133,14 @@ Present on every instance. See [TOTP](../agents/totp.md). `enrollBegin({ accessT
 ## `emailOtp`
 
 Present on every instance. See [Email OTP](../agents/email-otp.md). `request(email, context?)` returns `{ message }`. `verify({ email, code, acceptedTermsAndPrivacy? }, context?)` returns a session, or throws `MFA_REQUIRED` when TOTP still applies.
+
+## `tenants`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `tenancy` is enabled. See [Tenancy](../agents/tenancy.md).
+
+`list(accessToken)` returns `{ tenants }`. `create(accessToken, { name }, context?)` returns `{ tenant }`. `get` and `rename` return `{ tenant, role, isFounder, canInviteMembers }`. `members` returns `{ members, invites }`. `setRole` returns `{ member }`. `removeMember` returns `{ ok: true }`. `invite` and `resendInvite` return `{ invite, token }`. `revokeInvite` returns `{ ok: true }`. `acceptInvite(accessToken, token, context?)` and `transferFounder(accessToken, tenantId, { userId }, context?)` return tenant access.
+
+`toPayvoraAuthenticate({ user, tenantId, role, isFounder })` returns `{ accountId, isOwner, isAdmin }`. `accountId` is `tenantId`. `isOwner` is true for an owner or the founder. `isAdmin` is `user.isAdmin`. A blank `tenantId` throws `INVALID_INPUT`.
 
 ## Issued session
 

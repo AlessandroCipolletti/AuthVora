@@ -23,9 +23,19 @@
 | `mfa.verified` | TOTP or a recovery code finished the challenge | — |
 | `email_otp.requested` | A sign-in code was stored for an existing user | `email` |
 | `email_otp.verified` | An email sign-in code was accepted | `email` |
+| `tenant.created` | A tenant was committed | `tenantId` |
+| `tenant.renamed` | The tenant name changed | `tenantId` |
+| `tenant.founder_transferred` | `founderUserId` changed | `tenantId`, `targetUserId` |
+| `member.added` | A membership row was inserted | `tenantId`, `targetUserId` |
+| `member.removed` | A membership row was deleted | `tenantId`, `targetUserId` |
+| `member.role_changed` | A member role changed | `tenantId`, `targetUserId` |
+| `invite.created` | An invite hash was stored or rotated | `tenantId`, `inviteId`, `email`. `reason` is `resend` when the hash was rotated |
+| `invite.accepted` | An invite was accepted | `tenantId`, `inviteId`, `email`, `targetUserId` |
+| `invite.revoked` | An invite was revoked | `tenantId`, `inviteId`, `email` |
+| `invite.expired` | A pending invite passed its 48-hour lifetime | `tenantId`, `inviteId`, `email` |
 
-`reason` is `logout`, `refresh_reuse`, `revoke`, `revoke_all`, `password_changed`, or `password_reset`. `password.reset_requested` and `email.verified` are emitted only when those features are enabled. The payloads do not include verification tokens, reset tokens, email OTP codes, TOTP secrets, recovery codes, or `mfaToken` values. A primary login that still needs TOTP emits `mfa.challenged` and does not emit `session.created` until verify or enroll confirm.
+`reason` is `logout`, `refresh_reuse`, `revoke`, `revoke_all`, `password_changed`, `password_reset`, or `resend`. `password.reset_requested` and `email.verified` are emitted only when those features are enabled. Tenancy events are emitted only when `tenancy` is enabled. The payloads do not include verification tokens, reset tokens, email OTP codes, TOTP secrets, recovery codes, invite tokens, or `mfaToken` values. A primary login that still needs TOTP emits `mfa.challenged` and does not emit `session.created` until verify or enroll confirm.
 
 `provider` is `google`, `facebook`, `github`, or `apple`. OAuth events do not include the provider subject or tokens.
 
-The same facts are stored in `authvora_audit_logs`. HTTP webhook delivery is the `webhooks` feature and is not implemented. Unknown event names should be ignored by hosts. Removing a field requires a new `schemaVersion`.
+The same facts are stored in `authvora_audit_logs`. Tenancy facts are also stored in `authvora_tenant_member_audit`. HTTP webhook delivery is the `webhooks` feature and is not implemented. Unknown event names should be ignored by hosts. Removing a field requires a new `schemaVersion`.

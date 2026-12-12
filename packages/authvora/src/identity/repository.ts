@@ -92,6 +92,7 @@ export interface NewSession {
   id: string
   userId: string
   refreshTokenHash: string
+  activeTenantId: string | null
   expiresAt: string
   createdAt: string
   context: RequestContext
@@ -304,11 +305,12 @@ export class IdentityRepository {
       `INSERT INTO authvora_sessions (
         id, user_id, refresh_token_hash, active_tenant_id, expires_at, disabled, revoked_at,
         ip, user_agent, label, created_at, last_seen_at
-      ) VALUES (?, ?, ?, NULL, ?, 0, NULL, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?)`,
       [
         session.id,
         session.userId,
         session.refreshTokenHash,
+        session.activeTenantId,
         session.expiresAt,
         clip(session.context.ip, 64),
         clip(session.context.userAgent, 512),
@@ -348,6 +350,10 @@ export class IdentityRepository {
       [nextHash, expiresAt, seenAt, id, previousHash],
     )
     return result.changes === 1
+  }
+
+  async setActiveTenant(id: string, tenantId: string | null): Promise<void> {
+    await this.store.db.run('UPDATE authvora_sessions SET active_tenant_id = ? WHERE id = ?', [tenantId, id])
   }
 
   async revokeSession(id: string, revokedAt: string): Promise<boolean> {
@@ -398,6 +404,9 @@ export class IdentityRepository {
       fields: event.fields ?? null,
       email: event.email ?? null,
       provider: event.provider ?? null,
+      tenantId: event.tenantId ?? null,
+      targetUserId: event.targetUserId ?? null,
+      inviteId: event.inviteId ?? null,
     }
     await this.store.db.run(
       `INSERT INTO authvora_audit_logs (
@@ -407,8 +416,8 @@ export class IdentityRepository {
         event.eventId,
         event.userId,
         event.event,
-        event.sessionId ? 'session' : 'user',
-        event.sessionId ?? event.userId,
+        event.tenantId ? 'tenant' : event.sessionId ? 'session' : 'user',
+        event.tenantId ?? event.sessionId ?? event.userId,
         JSON.stringify(metadata),
         clip(context.ip, 64),
         clip(context.userAgent, 512),

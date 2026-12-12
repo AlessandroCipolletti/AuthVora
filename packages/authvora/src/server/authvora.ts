@@ -3,6 +3,7 @@ import { AuthvoraError, sanitizeDbError } from '../errors.js'
 import { IdentityService } from '../identity/service.js'
 import { loginMethodsReport, oauthStatus, type LoginMethodsDiscovery } from '../oauth/login-methods.js'
 import { EmailOtpService } from '../email-otp/service.js'
+import { TenancyService } from '../tenancy/service.js'
 import { OAuthService } from '../oauth/service.js'
 import { TotpService } from '../totp/service.js'
 import { PasskeyService, type PasskeyRegisterResult, type PasskeySummary } from '../webauthn/service.js'
@@ -22,6 +23,7 @@ import type {
   VerificationSendResult,
   VerifiedAccess,
 } from '../identity/types.js'
+import type { Tenant, TenantAccess, TenantInvite, TenantInviteCreated, TenantMember, TenantSummary } from '../tenancy/types.js'
 import { featureListReport, type FeatureListReport } from '../features/list.js'
 import type { FeatureId } from '../features/registry.js'
 import { openDriver } from '../storage/driver.js'
@@ -61,7 +63,7 @@ export class Authvora {
     create: (input: CreateSessionInput) => Promise<IssuedSession>
     refresh: (refreshToken: string, context?: RequestContext) => Promise<IssuedSession>
     logout: (token: string, context?: RequestContext) => Promise<{ ok: true }>
-    verifyAccess: (accessToken: string) => Promise<VerifiedAccess>
+    verifyAccess: (accessToken: string, options?: { tenantId?: string | null }) => Promise<VerifiedAccess>
     listForUser: (userId: string) => Promise<SessionSummary[]>
     revoke: (sessionId: string) => Promise<{ revoked: boolean }>
     revokeAllForUser: (userId: string) => Promise<{ revoked: number }>
@@ -104,6 +106,21 @@ export class Authvora {
     verify: (input: { email?: string; code?: string; acceptedTermsAndPrivacy?: boolean }, context?: RequestContext) => Promise<IssuedSession>
   }
 
+  readonly tenants: {
+    list: (accessToken: string) => Promise<{ tenants: TenantSummary[] }>
+    create: (accessToken: string, input: { name?: unknown }, context?: RequestContext) => Promise<{ tenant: Tenant }>
+    get: (accessToken: string, tenantId: string) => Promise<TenantAccess>
+    rename: (accessToken: string, tenantId: string, input: { name?: unknown }, context?: RequestContext) => Promise<TenantAccess>
+    members: (accessToken: string, tenantId: string) => Promise<{ members: TenantMember[]; invites: TenantInvite[] }>
+    setRole: (accessToken: string, tenantId: string, userId: string, role: unknown, context?: RequestContext) => Promise<{ member: TenantMember }>
+    removeMember: (accessToken: string, tenantId: string, userId: string, context?: RequestContext) => Promise<{ ok: true }>
+    invite: (accessToken: string, tenantId: string, input: { email?: unknown }, context?: RequestContext) => Promise<TenantInviteCreated>
+    resendInvite: (accessToken: string, tenantId: string, inviteId: string, context?: RequestContext) => Promise<TenantInviteCreated>
+    revokeInvite: (accessToken: string, tenantId: string, inviteId: string, context?: RequestContext) => Promise<{ ok: true }>
+    acceptInvite: (accessToken: string, token: unknown, context?: RequestContext) => Promise<TenantAccess>
+    transferFounder: (accessToken: string, tenantId: string, input: { userId?: unknown }, context?: RequestContext) => Promise<TenantAccess>
+  }
+
   readonly oauth: {
     status: (provider: string) => OAuthProviderStatus
     authorize: (provider: string, input?: OAuthAuthorizeInput) => Promise<{ authorizationUrl: string }>
@@ -125,6 +142,7 @@ export class Authvora {
     const runPasskeys = <T>(fn: (passkeys: PasskeyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withPasskeys(fn))
     const runTotp = <T>(fn: (totp: TotpService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withTotp(fn))
     const runEmailOtp = <T>(fn: (emailOtp: EmailOtpService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withEmailOtp(fn))
+    const runTenancy = <T>(fn: (tenants: TenancyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withTenancy(fn))
     this.users = {
       signup: (input, context) => run((service) => service.signup(input, context)),
       login: (input, context) => run((service) => service.login(input, context)),
@@ -136,7 +154,7 @@ export class Authvora {
       create: (input) => run((service) => service.createSession(input)),
       refresh: (refreshToken, context) => run((service) => service.refresh(refreshToken, context)),
       logout: (token, context) => run((service) => service.logout(token, context)),
-      verifyAccess: (accessToken) => run((service) => service.verifyAccess(accessToken)),
+      verifyAccess: (accessToken, options) => run((service) => service.verifyAccess(accessToken, options)),
       listForUser: (userId) => run((service) => service.listForUser(userId)),
       revoke: (sessionId) => run((service) => service.revoke(sessionId)),
       revokeAllForUser: (userId) => run((service) => service.revokeAllForUser(userId)),
@@ -171,6 +189,20 @@ export class Authvora {
     this.emailOtp = {
       request: (email, context) => runEmailOtp((emailOtp) => emailOtp.request(email, context)),
       verify: (input, context) => runEmailOtp((emailOtp) => emailOtp.verify(input, context)),
+    }
+    this.tenants = {
+      list: (accessToken) => runTenancy((tenants) => tenants.list(accessToken)),
+      create: (accessToken, input, context) => runTenancy((tenants) => tenants.create(accessToken, input, context)),
+      get: (accessToken, tenantId) => runTenancy((tenants) => tenants.get(accessToken, tenantId)),
+      rename: (accessToken, tenantId, input, context) => runTenancy((tenants) => tenants.rename(accessToken, tenantId, input, context)),
+      members: (accessToken, tenantId) => runTenancy((tenants) => tenants.members(accessToken, tenantId)),
+      setRole: (accessToken, tenantId, userId, role, context) => runTenancy((tenants) => tenants.setRole(accessToken, tenantId, userId, role, context)),
+      removeMember: (accessToken, tenantId, userId, context) => runTenancy((tenants) => tenants.removeMember(accessToken, tenantId, userId, context)),
+      invite: (accessToken, tenantId, input, context) => runTenancy((tenants) => tenants.invite(accessToken, tenantId, input, context)),
+      resendInvite: (accessToken, tenantId, inviteId, context) => runTenancy((tenants) => tenants.resendInvite(accessToken, tenantId, inviteId, context)),
+      revokeInvite: (accessToken, tenantId, inviteId, context) => runTenancy((tenants) => tenants.revokeInvite(accessToken, tenantId, inviteId, context)),
+      acceptInvite: (accessToken, token, context) => runTenancy((tenants) => tenants.acceptInvite(accessToken, token, context)),
+      transferFounder: (accessToken, tenantId, input, context) => runTenancy((tenants) => tenants.transferFounder(accessToken, tenantId, input, context)),
     }
     this.oauth = {
       status: (provider) => oauthStatus(this.#config, provider),
@@ -254,6 +286,12 @@ export class Authvora {
     const store = await this.#readyStore()
     const identity = new IdentityService(store, this.#config)
     return fn(new EmailOtpService(store, this.#config, identity))
+  }
+
+  async #withTenancy<T>(fn: (tenants: TenancyService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new TenancyService(store, this.#config, identity))
   }
 
   async #withOAuth<T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> {

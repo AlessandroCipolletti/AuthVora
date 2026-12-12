@@ -89,6 +89,8 @@ export interface AuthvoraConfigInput {
   }
   totpPepper?: string
   emailOtpAllowSignup?: boolean
+  /** When tenancy is enabled, signup creates a personal tenant unless this is false. Default true. */
+  createPersonalTenantOnSignup?: boolean
 }
 
 export interface ResolvedConfig {
@@ -120,6 +122,7 @@ export interface ResolvedConfig {
   webauthn: WebAuthnSettings
   totpPepper?: string
   emailOtpAllowSignup: boolean
+  createPersonalTenantOnSignup: boolean
 }
 
 const WEAK_SECRETS = new Set(['secret', 'password', 'changeme', 'authvora', 'test', 'jwt', 'change-me'])
@@ -221,6 +224,7 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     webauthnDerived: config.webauthn.derived,
     hasTotpPepper: Boolean(config.totpPepper),
     emailOtpAllowSignup: config.emailOtpAllowSignup,
+    createPersonalTenantOnSignup: config.createPersonalTenantOnSignup,
     emailVerificationGraceHours: config.emailVerification.graceHours,
     emailVerificationResendCooldownSeconds: config.emailVerification.resendCooldownSeconds,
     emailVerificationTokenTtlHours: config.emailVerification.tokenTtlHours,
@@ -292,6 +296,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const webauthn = resolveWebAuthn(input, env, mode)
   const totpPepper = cleanSecret(input.totpPepper !== undefined ? input.totpPepper : env.AUTHVORA_TOTP_PEPPER)
   const emailOtpAllowSignup = resolveBool(input.emailOtpAllowSignup, env.AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP, false, 'AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP')
+  const createPersonalTenantOnSignup = input.createPersonalTenantOnSignup !== false
   const needsVerificationMail = features.includes('email-verification') && !skipEmailVerification && !logAuthEmailsToConsole
   const needsResetMail = features.includes('password-reset') && !logAuthEmailsToConsole
   if ((needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
@@ -326,6 +331,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     webauthn,
     totpPepper,
     emailOtpAllowSignup,
+    createPersonalTenantOnSignup,
   }
 }
 

@@ -14,7 +14,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `SESSION_REVOKED` | 401 | Logged out, reused after rotation, or otherwise revoked |
 | `LOGIN_METHOD_DISABLED` | 403 | The method is not listed, or an OAuth provider is listed without credentials |
 | `LOGIN_METHOD_FEATURE_DISABLED` | 500 | A listed method or second factor requires a feature that is off |
-| `SIGNUP_INVITE_ONLY` | 403 | `signupMode` is `inviteOnly`. Invite acceptance is not implemented yet |
+| `SIGNUP_INVITE_ONLY` | 403 | `signupMode` is `inviteOnly` and password signup did not include a valid `inviteToken`. OAuth, email OTP, and passkey signup stay invite-only |
 | `CSRF_FAILED` | 403 | Cookie or `both` mode mutation without `X-Authvora-CSRF` |
 | `JWT_SECRET_MISSING` | 500 | Secret required to mint or read a token |
 | `JWT_SECRET_WEAK` | 500 | Secret is short, low-entropy, or a known placeholder outside test mode |
@@ -23,7 +23,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `NOT_FOUND` | 404 | HTTP path is not mounted |
 | `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
 | `NOT_IMPLEMENTED` | 501 | MCP and other unfinished entry points |
-| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, or TOTP was called while that feature is off. TOTP enroll also returns this when policy is `off` |
+| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, or tenancy was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
 | `EMAIL_NOT_VERIFIED_LOCKOUT` | 403 | `assertEmailVerificationUnlocked` saw an unverified user past the grace window. Verify itself does not throw this |
 | `RESEND_COOLDOWN` | 429 | Verification mail was sent too recently. `retryAfterSeconds` is on the error and the HTTP body, and HTTP sets `Retry-After` |
 | `INVALID_VERIFICATION_TOKEN` | 400 | Confirm token is missing, unknown, expired, or already used |
@@ -46,5 +46,13 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `MFA_REQUIRED` | 401 | Primary login succeeded and TOTP still applies. Body includes `mfaToken`, `totpRequired`, and `enrollmentRequired`. The token is not an access token |
 | `EMAIL_OTP_INVALID` | 400 | Email code is wrong, reused, or burned after 5 failures |
 | `EMAIL_OTP_EXPIRED` | 400 | Email code is past its 5-minute lifetime |
+| `TENANT_NOT_FOUND` | 404 | Tenant id is unknown |
+| `TENANT_FORBIDDEN` | 403 | The caller cannot access this tenant, or the action needs an owner or the founder |
+| `INVITE_INVALID` | 400 | Invite token is missing, unknown, revoked, accepted, or no longer the current hash |
+| `INVITE_EXPIRED` | 400 | Invite is past its 48-hour lifetime |
+| `INVITE_EMAIL_MISMATCH` | 403 | Invite email does not match this account. The invite stays pending |
+| `INVITE_NOT_ALLOWED` | 403 | `canInviteMembers` did not return true |
+| `ALREADY_MEMBER` | 409 | That email already belongs to a member |
+| `CANNOT_REMOVE_OWNER` | 400 | An owner cannot be removed. Demote the member first. The founder stays an owner |
 
 `authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.

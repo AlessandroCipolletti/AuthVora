@@ -1,3 +1,5 @@
+import type { Tenant, TenantActor, TenantRole } from '../tenancy/types.js'
+
 export interface AuthvoraUser {
   id: string
   email: string
@@ -27,6 +29,7 @@ export interface SignupInput {
   lastName?: string | null
   preferredLanguage?: string | null
   acceptedTermsAndPrivacy?: boolean
+  inviteToken?: string | null
 }
 
 export interface LoginInput {
@@ -60,7 +63,7 @@ export interface SessionResult {
   sessionId: string
   user: AuthvoraUser
   tenantId: string | null
-  role: string | null
+  role: TenantRole | null
 }
 
 export type IssuedSession = SessionResult & Record<string, unknown>
@@ -69,7 +72,7 @@ export interface VerifiedAccess {
   user: AuthvoraUser
   sessionId: string
   tenantId: string | null
-  role: string | null
+  role: TenantRole | null
   emailVerificationLockout?: boolean
   emailVerificationHoursRemaining?: number | null
 }
@@ -107,6 +110,16 @@ export type AuthvoraEventName =
   | 'mfa.verified'
   | 'email_otp.requested'
   | 'email_otp.verified'
+  | 'tenant.created'
+  | 'tenant.renamed'
+  | 'tenant.founder_transferred'
+  | 'member.added'
+  | 'member.removed'
+  | 'member.role_changed'
+  | 'invite.created'
+  | 'invite.accepted'
+  | 'invite.revoked'
+  | 'invite.expired'
 
 export interface AuthvoraEvent {
   schemaVersion: 1
@@ -119,15 +132,19 @@ export interface AuthvoraEvent {
   fields?: string[]
   email?: string
   provider?: string
+  tenantId?: string
+  targetUserId?: string
+  inviteId?: string
 }
 
-export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset' | 'email_otp'
+export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset' | 'email_otp' | 'tenant_invite'
 
 export interface AuthvoraMailData {
   firstName: string | null
   lastName: string | null
   token?: string
   expiresAt?: string
+  tenantName?: string
 }
 
 export interface AuthvoraMail {
@@ -153,4 +170,10 @@ export interface AuthvoraHooks {
   onSessionIssued?: (session: IssuedSession) => Promise<void> | void
   enrichSession?: (session: SessionResult) => Promise<Record<string, unknown> | void> | Record<string, unknown> | void
   onEvent?: (event: AuthvoraEvent) => Promise<void> | void
+  onTenantCreated?: (tenant: Tenant) => Promise<void> | void
+  onInviteAccepted?: (input: { tenantId: string; userId: string; role: TenantRole; inviteId: string }) => Promise<void> | void
+  onMemberRemoved?: (input: { tenantId: string; userId: string }) => Promise<void> | void
+  onFounderTransferred?: (input: { tenantId: string; fromUserId: string; toUserId: string }) => Promise<void> | void
+  canInviteMembers?: (tenantId: string, actor: TenantActor) => Promise<boolean> | boolean
+  resolveActiveTenant?: (user: AuthvoraUser, preferredId: string | null) => Promise<string | null | void> | string | null | void
 }

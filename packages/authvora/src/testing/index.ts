@@ -29,6 +29,7 @@ export function createFakeMailer(): FakeMailer {
           lastName: message.data?.lastName ?? null,
           token: message.data?.token,
           expiresAt: message.data?.expiresAt,
+          tenantName: message.data?.tenantName,
         },
       })
     },
