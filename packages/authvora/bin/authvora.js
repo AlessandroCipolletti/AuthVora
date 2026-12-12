@@ -1,22 +1,20 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawnSync } from 'node:child_process'
 
-const args = process.argv.slice(2)
-const help = args.length === 0 || args.includes('--help') || args.includes('-h')
+const here = path.dirname(fileURLToPath(import.meta.url))
+const dist = path.join(here, '../dist/cli/main.js')
+const src = path.join(here, '../src/cli/main.ts')
 
-const text = `authvora
-
-Self-hosted identity and tenancy SDK.
-
-Usage:
-  authvora --help
-
-This CLI is a scaffold. Subcommands are not implemented yet.
-`
-
-if (help) {
-  process.stdout.write(text)
-  process.exit(0)
+if (existsSync(dist)) {
+  const mod = await import(pathToFileURL(dist).href)
+  const code = await mod.main(process.argv)
+  process.exit(code ?? 0)
 }
 
-process.stderr.write('NOT_IMPLEMENTED\n')
-process.exit(1)
+const result = spawnSync(process.execPath, ['--experimental-strip-types', src, ...process.argv.slice(2)], {
+  stdio: 'inherit',
+})
+process.exit(result.status ?? 1)

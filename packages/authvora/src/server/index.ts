@@ -1,7 +1,9 @@
-import { notImplemented } from '../errors.js'
-
-export { AuthvoraError, NOT_IMPLEMENTED } from '../errors.js'
-
-export function createAuthvora(): never {
-  notImplemented('createAuthvora')
-}
+export { Authvora, createAuthvora } from './authvora.js'
+export type { MigrateResult } from './authvora.js'
+export type { DoctorReport } from './doctor.js'
+export type { FeatureMigrationReport } from '../storage/migrations.js'
+export type { AuthvoraConfigInput, AuthvoraMode } from '../config.js'
+export type { FeatureId } from '../features/registry.js'
+export type { FeatureListReport } from '../features/list.js'
+export { AuthvoraError, NOT_IMPLEMENTED, isAuthvoraError, redactMessage } from '../errors.js'
+export { redactConfig } from '../config.js'

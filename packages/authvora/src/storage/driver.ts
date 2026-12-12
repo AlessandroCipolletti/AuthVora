@@ -1,0 +1,330 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { DatabaseSync } from 'node:sqlite'
+import { AuthvoraError, isAuthvoraError } from '../errors.js'
+import { bindParams, normalizeRow, splitStatements, toPg, type SchemaDialect } from './sql.js'
+
+export type SqliteImplementation = 'better-sqlite3' | 'node:sqlite'
+
+export interface SqlDriver {
+  dialect: SchemaDialect
+  sqliteImplementation?: SqliteImplementation
+  exec(sql: string): Promise<void>
+  get<T>(sql: string, params?: unknown[]): Promise<T | undefined>
+  all<T>(sql: string, params?: unknown[]): Promise<T[]>
+  run(sql: string, params?: unknown[]): Promise<{ changes: number }>
+  transaction<T>(fn: () => Promise<T>): Promise<T>
+  close(): Promise<void>
+}
+
+export function sqlitePath(databaseUrl: string): string {
+  if (databaseUrl === ':memory:' || databaseUrl === 'sqlite::memory:' || databaseUrl === 'sqlite://:memory:') return ':memory:'
+  if (databaseUrl.startsWith('sqlite://')) return databaseUrl.slice('sqlite://'.length)
+  if (databaseUrl.startsWith('sqlite:')) return databaseUrl.slice('sqlite:'.length)
+  return databaseUrl
+}
+
+export function isSqliteUrl(databaseUrl: string): boolean {
+  return databaseUrl === ':memory:' || databaseUrl.startsWith('sqlite:') || databaseUrl.startsWith('file:') || databaseUrl.endsWith('.sqlite')
+}
+
+export function isMysqlUrl(databaseUrl: string): boolean {
+  return databaseUrl.startsWith('mysql://') || databaseUrl.startsWith('mariadb://')
+}
+
+export function isPostgresUrl(databaseUrl: string): boolean {
+  return databaseUrl.startsWith('postgres://') || databaseUrl.startsWith('postgresql://')
+}
+
+export function mysqlConnectionUrl(databaseUrl: string): string {
+  return databaseUrl.replace(/^mariadb:/i, 'mysql:')
+}
+
+export function assertSupportedDatabaseUrl(databaseUrl: string): void {
+  if (!isSqliteUrl(databaseUrl) && !isPostgresUrl(databaseUrl) && !isMysqlUrl(databaseUrl)) {
+    throw new AuthvoraError('UNSUPPORTED_DATABASE', 'Use a sqlite:, postgres:, postgresql:, mysql:, or mariadb: database URL.')
+  }
+  if (isSqliteUrl(databaseUrl) && sqlitePath(databaseUrl).trim() === '') {
+    throw new AuthvoraError('UNSUPPORTED_DATABASE', 'SQLite URL is missing a file path or :memory:.')
+  }
+}
+
+function isIgnorableDdlError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /duplicate|already exists/i.test(message)
+}
+
+function isNativeBindingError(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code ?? '') : ''
+  const message = error instanceof Error ? error.message : String(error)
+  return /ERR_DLOPEN_FAILED|NODE_MODULE_VERSION/i.test(code) || /could not locate the bindings file|ERR_DLOPEN_FAILED|NODE_MODULE_VERSION/i.test(message)
+}
+
+interface SyncStatement {
+  get(...params: Array<string | number | bigint | null | Uint8Array>): unknown
+  all(...params: Array<string | number | bigint | null | Uint8Array>): unknown[]
+  run(...params: Array<string | number | bigint | null | Uint8Array>): { changes?: number | bigint }
+}
+
+interface SyncDatabase {
+  exec(sql: string): unknown
+  prepare(sql: string): SyncStatement
+  close(): void
+}
+
+class SqliteDriver implements SqlDriver {
+  dialect = 'sqlite' as const
+  readonly sqliteImplementation: SqliteImplementation
+  private readonly activeTx = new AsyncLocalStorage<true>()
+  private queue: Promise<void> = Promise.resolve()
+  private readonly db: SyncDatabase
+
+  constructor(db: SyncDatabase, implementation: SqliteImplementation, file: boolean) {
+    this.db = db
+    this.sqliteImplementation = implementation
+    db.exec('PRAGMA foreign_keys = ON')
+    if (file) db.exec('PRAGMA journal_mode = WAL')
+  }
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn)
+    this.queue = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  async exec(sql: string): Promise<void> {
+    this.db.exec(sql)
+  }
+
+  async get<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
+    return normalizeRow<T>(this.db.prepare(sql).get(...bindParams(params)))
+  }
+
+  async all<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    return this.db.prepare(sql).all(...bindParams(params)).map((row) => normalizeRow<T>(row) as T)
+  }
+
+  async run(sql: string, params: unknown[] = []): Promise<{ changes: number }> {
+    const result = this.db.prepare(sql).run(...bindParams(params))
+    return { changes: Number(result.changes ?? 0) }
+  }
+
+  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.activeTx.getStore()) return fn()
+    return this.exclusive(() => this.activeTx.run(true, async () => {
+      this.db.exec('BEGIN IMMEDIATE')
+      try {
+        const result = await fn()
+        this.db.exec('COMMIT')
+        return result
+      } catch (error) {
+        try {
+          this.db.exec('ROLLBACK')
+        } catch {
+          // Prefer the original error.
+        }
+        throw error
+      }
+    }))
+  }
+
+  async close(): Promise<void> {
+    this.db.close()
+  }
+}
+
+type PgClient = {
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number | null }>
+  release?: () => void
+}
+
+const postgresTransaction = new AsyncLocalStorage<PgClient>()
+
+class PostgresDriver implements SqlDriver {
+  dialect = 'postgres' as const
+  private readonly pool: {
+    query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number | null }>
+    connect: () => Promise<PgClient>
+    end: () => Promise<void>
+  }
+
+  constructor(pool: PostgresDriver['pool']) {
+    this.pool = pool
+  }
+
+  private async query(sql: string, params: unknown[] = []): Promise<{ rows: unknown[]; rowCount: number | null }> {
+    const text = toPg(sql)
+    const client = postgresTransaction.getStore()
+    const bound = bindParams(params)
+    if (client) return client.query(text, bound)
+    return this.pool.query(text, bound)
+  }
+
+  async exec(sql: string): Promise<void> {
+    for (const statement of splitStatements(sql)) await this.query(statement)
+  }
+
+  async get<T>(sql: string, params?: unknown[]): Promise<T | undefined> {
+    const result = await this.query(sql, params)
+    return normalizeRow<T>(result.rows[0])
+  }
+
+  async all<T>(sql: string, params?: unknown[]): Promise<T[]> {
+    const result = await this.query(sql, params)
+    return result.rows.map((row) => normalizeRow<T>(row) as T)
+  }
+
+  async run(sql: string, params?: unknown[]): Promise<{ changes: number }> {
+    const result = await this.query(sql, params)
+    return { changes: result.rowCount ?? 0 }
+  }
+
+  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+    const existing = postgresTransaction.getStore()
+    if (existing) return fn()
+    const client = await this.pool.connect()
+    return postgresTransaction.run(client, async () => {
+      try {
+        await client.query('BEGIN')
+        const result = await fn()
+        await client.query('COMMIT')
+        return result
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release?.()
+      }
+    })
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end()
+  }
+}
+
+type MysqlQueryable = {
+  query: (sql: string, params?: unknown[]) => Promise<[unknown, unknown]>
+  release?: () => void
+}
+
+const mysqlTransaction = new AsyncLocalStorage<MysqlQueryable>()
+
+class MysqlDriver implements SqlDriver {
+  dialect = 'mysql' as const
+  private readonly pool: MysqlQueryable & { getConnection: () => Promise<MysqlQueryable>; end: () => Promise<void> }
+
+  constructor(pool: MysqlDriver['pool']) {
+    this.pool = pool
+  }
+
+  private active(): MysqlQueryable {
+    return mysqlTransaction.getStore() ?? this.pool
+  }
+
+  private async queryRows(sql: string, params: unknown[] = []): Promise<unknown[]> {
+    const [rows] = await this.active().query(sql, bindParams(params))
+    if (!Array.isArray(rows)) return []
+    return rows.map((row) => normalizeRow(row))
+  }
+
+  async exec(sql: string): Promise<void> {
+    for (const statement of splitStatements(sql)) {
+      try {
+        await this.active().query(statement)
+      } catch (error) {
+        if (!isIgnorableDdlError(error)) throw error
+      }
+    }
+  }
+
+  async get<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
+    const rows = await this.queryRows(sql, params)
+    return rows[0] as T | undefined
+  }
+
+  async all<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    return (await this.queryRows(sql, params)) as T[]
+  }
+
+  async run(sql: string, params: unknown[] = []): Promise<{ changes: number }> {
+    const [result] = await this.active().query(sql, bindParams(params))
+    const changes = result && typeof result === 'object' && 'affectedRows' in result ? Number((result as { affectedRows: number }).affectedRows ?? 0) : 0
+    return { changes }
+  }
+
+  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+    if (mysqlTransaction.getStore()) return fn()
+    const connection = await this.pool.getConnection()
+    return mysqlTransaction.run(connection, async () => {
+      try {
+        await connection.query('BEGIN')
+        const result = await fn()
+        await connection.query('COMMIT')
+        return result
+      } catch (error) {
+        try {
+          await connection.query('ROLLBACK')
+        } catch {
+          // Prefer the original error.
+        }
+        throw error
+      } finally {
+        connection.release?.()
+      }
+    })
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end()
+  }
+}
+
+async function loadOptional(moduleName: string): Promise<any> {
+  try {
+    const importer = new Function('moduleName', 'return import(moduleName)') as (name: string) => Promise<any>
+    return await importer(moduleName)
+  } catch {
+    throw new AuthvoraError('STORAGE_DRIVER_MISSING', `Optional package "${moduleName}" is not installed.`)
+  }
+}
+
+async function openSqlite(databaseUrl: string, implementation: SqliteImplementation): Promise<SqlDriver> {
+  const path = sqlitePath(databaseUrl)
+  const file = path !== ':memory:'
+  if (implementation === 'better-sqlite3') {
+    const loaded = await loadOptional('better-sqlite3')
+    const Database = loaded.default ?? loaded
+    if (typeof Database !== 'function') {
+      throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "better-sqlite3" is not installed.')
+    }
+    return new SqliteDriver(new Database(path) as SyncDatabase, implementation, file)
+  }
+  return new SqliteDriver(new DatabaseSync(path) as SyncDatabase, implementation, file)
+}
+
+export async function openDriver(databaseUrl: string, options?: { sqlite?: SqliteImplementation }): Promise<SqlDriver> {
+  assertSupportedDatabaseUrl(databaseUrl)
+  if (isSqliteUrl(databaseUrl)) {
+    if (options?.sqlite === 'node:sqlite') return openSqlite(databaseUrl, 'node:sqlite')
+    try {
+      return await openSqlite(databaseUrl, 'better-sqlite3')
+    } catch (error) {
+      if ((!isAuthvoraError(error) || error.code !== 'STORAGE_DRIVER_MISSING') && !isNativeBindingError(error)) throw error
+      return openSqlite(databaseUrl, 'node:sqlite')
+    }
+  }
+  if (isPostgresUrl(databaseUrl)) {
+    const pg = await loadOptional('pg')
+    const Pool = pg.Pool ?? pg.default?.Pool
+    if (typeof Pool !== 'function') {
+      throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "pg" is not installed.')
+    }
+    return new PostgresDriver(new Pool({ connectionString: databaseUrl }))
+  }
+  const mysql = await loadOptional('mysql2/promise')
+  const createPool = mysql.createPool ?? mysql.default?.createPool
+  if (typeof createPool !== 'function') {
+    throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "mysql2" is not installed.')
+  }
+  return new MysqlDriver(createPool(mysqlConnectionUrl(databaseUrl)))
+}

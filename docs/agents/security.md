@@ -1,6 +1,8 @@
 # Security
 
-Stub. The threat model is [ADR 0021](../../adr/0021-threat-model.md). Controls are not implemented yet. This page is the production secret checklist agents must follow once the host turns AuthVora on.
+The threat model is [ADR 0021](../../adr/0021-threat-model.md). Signup, sessions, and OAuth controls are not implemented yet. This page is the production secret checklist agents must follow once the host turns AuthVora on.
+
+`authvora doctor` checks that the database is reachable, that the core migration is applied, and that `AUTHVORA_JWT_SECRET` is present and strong outside test mode. `node:sqlite` is a warning when `better-sqlite3` is not the driver. Doctor output redacts non-sqlite database URLs and never includes the JWT secret. See [Doctor](doctor.md).
 
 ## Production secrets
 
@@ -18,4 +20,4 @@ Stub. The threat model is [ADR 0021](../../adr/0021-threat-model.md). Controls a
 
 ## What this page does not do yet
 
-There is no implemented doctor, no security test suite, and no production checklist beyond this stub. Negative tests required by ADR 0021 land with the features they cover.
+Doctor covers the database, core migrations, and JWT secret strength. It does not yet check OAuth credentials, WebAuthn, or webhook keys. Negative tests required by ADR 0021 land with the features they cover.

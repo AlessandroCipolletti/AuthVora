@@ -1,0 +1,104 @@
+import { redactConfig, jwtSecretProblem, type ResolvedConfig } from '../config.js'
+import { sanitizeDbError } from '../errors.js'
+import { CORE_FEATURE } from '../features/registry.js'
+import { readMigrationStatus, readTableNames } from '../storage/migrations.js'
+import type { AuthvoraStore } from '../storage/store.js'
+
+export interface DoctorCheck {
+  id: string
+  ok: boolean
+  severity: 'error' | 'warning'
+  code: string
+  detail: string
+}
+
+export interface DoctorReport {
+  ok: boolean
+  checks: DoctorCheck[]
+  missingTables: string[]
+  presentTables: string[]
+  pending: string[]
+  sqliteImplementation: 'better-sqlite3' | 'node:sqlite' | null
+  warnings: string[]
+  config: Record<string, unknown> | null
+}
+
+function finish(checks: DoctorCheck[], extra: Omit<DoctorReport, 'ok' | 'checks' | 'warnings'>): DoctorReport {
+  return {
+    ok: checks.every((check) => check.ok || check.severity === 'warning'),
+    checks,
+    warnings: checks.filter((check) => check.severity === 'warning' && !check.ok).map((check) => check.code),
+    ...extra,
+  }
+}
+
+export function connectionFailure(config: ResolvedConfig, error: unknown): DoctorReport {
+  const sanitized = sanitizeDbError(error)
+  return finish(
+    [{ id: 'database', ok: false, severity: 'error', code: sanitized.code, detail: sanitized.message }],
+    {
+      missingTables: [],
+      presentTables: [],
+      pending: [],
+      sqliteImplementation: null,
+      config: redactConfig(config),
+    },
+  )
+}
+
+export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): Promise<DoctorReport> {
+  const checks: DoctorCheck[] = []
+  const probe = await store.db.get<{ ok: number | string }>('SELECT 1 AS ok')
+  if (!probe || Number(probe.ok) !== 1) {
+    throw sanitizeDbError(new Error('Database probe failed.'))
+  }
+  const driverDetail = store.db.sqliteImplementation ? `sqlite (${store.db.sqliteImplementation})` : store.db.dialect
+  checks.push({ id: 'database', ok: true, severity: 'error', code: 'DATABASE_REACHABLE', detail: driverDetail })
+  if (store.db.sqliteImplementation === 'node:sqlite') {
+    checks.push({
+      id: 'sqlite-driver',
+      ok: false,
+      severity: 'warning',
+      code: 'SQLITE_DRIVER_FALLBACK',
+      detail: 'SQLite is using node:sqlite. Install better-sqlite3 for the preferred driver.',
+    })
+  }
+
+  const presentTables = await readTableNames(store.db)
+  const present = new Set(presentTables)
+  const missingTables = CORE_FEATURE.tables.filter((table) => !present.has(table))
+  const status = await readMigrationStatus(store.db, config.features)
+  const migrationsOk = status.migrated && missingTables.length === 0
+  const pendingDetail = status.pending.length > 0 ? status.pending.join(', ') : missingTables.join(', ')
+  checks.push({
+    id: 'migrations',
+    ok: migrationsOk,
+    severity: 'error',
+    code: migrationsOk ? 'MIGRATIONS_APPLIED' : 'MIGRATIONS_PENDING',
+    detail: migrationsOk ? 'Core baseline is applied.' : `Pending: ${pendingDetail}`,
+  })
+
+  if (config.mode !== 'test') {
+    const problem = jwtSecretProblem(config.jwtSecret)
+    const severity = config.mode === 'production' ? 'error' as const : 'warning' as const
+    if (!problem) {
+      checks.push({ id: 'jwt-secret', ok: true, severity: 'error', code: 'JWT_SECRET_OK', detail: 'AUTHVORA_JWT_SECRET is set.' })
+    } else {
+      checks.push({
+        id: 'jwt-secret',
+        ok: false,
+        severity,
+        code: problem === 'missing' ? 'JWT_SECRET_MISSING' : 'JWT_SECRET_WEAK',
+        detail: problem === 'missing' ? 'AUTHVORA_JWT_SECRET is not set.' : 'AUTHVORA_JWT_SECRET is too short or too easy to guess.',
+      })
+    }
+  }
+
+  return finish(checks, {
+    missingTables: [...missingTables],
+    presentTables,
+    pending: status.pending,
+    sqliteImplementation: store.db.sqliteImplementation ?? null,
+    config: redactConfig(config),
+  })
+}

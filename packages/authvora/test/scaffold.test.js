@@ -22,10 +22,10 @@ test('public exports resolve', () => {
   assert.equal(NOT_IMPLEMENTED, 'NOT_IMPLEMENTED')
 })
 
-test('createAuthvora throws NOT_IMPLEMENTED', () => {
+test('createAuthvora requires a database URL', () => {
   assert.throws(
     () => createAuthvora(),
-    (error) => error instanceof Error && 'code' in error && error.code === 'NOT_IMPLEMENTED',
+    (error) => error instanceof Error && 'code' in error && error.code === 'INVALID_CONFIG',
   )
 })
 
@@ -58,10 +58,10 @@ test('cli help exits 0', () => {
 })
 
 test('unknown cli command exits 1', () => {
-  const result = spawnSync(process.execPath, ['bin/authvora.js', 'migrate'], {
+  const result = spawnSync(process.execPath, ['bin/authvora.js', 'not-a-command'], {
     cwd: packageRoot,
     encoding: 'utf8',
   })
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /NOT_IMPLEMENTED/)
+  assert.match(result.stdout, /INVALID_INPUT/)
 })

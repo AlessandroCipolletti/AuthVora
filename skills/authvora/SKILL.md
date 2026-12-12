@@ -1,13 +1,13 @@
 ---
 name: authvora
-description: Scaffold and ADR phase for the AuthVora identity and tenancy SDK. Use when changing this repository or when asked to integrate AuthVora. Do not implement auth against the scaffold. Architecture is locked in adr/.
+description: AuthVora identity and tenancy SDK. Storage, migrate, and the feature registry exist. Signup, sessions, and HTTP auth are not implemented. Use when changing this repository or when asked to integrate AuthVora. Do not integrate auth against the unfinished API. Architecture is locked in adr/.
 ---
 
 # AuthVora skill
 
-Scaffold and ADR phase. Public exports throw or return placeholders. Do not follow this skill to integrate auth into a host yet. Read [llms.txt](../../llms.txt), then the ADRs. Nothing in `packages/authvora/capabilities.json` is `tested`.
+Storage, migrate, and the feature registry exist. Signup, sessions, and HTTP auth throw `NOT_IMPLEMENTED`. Do not follow this skill to integrate auth into a host yet. Read [llms.txt](../../llms.txt), then the ADRs. Nothing in `packages/authvora/capabilities.json` is `tested`.
 
-When implementation exists, the integration procedure will be: read `llms.txt`, check capabilities, run `authvora init` and `authvora doctor`, migrate, mount `authvora/http`, and map the host's workspace or organization label onto AuthVora `tenant`. That procedure is not runnable today.
+When auth methods exist, the integration procedure will be: read `llms.txt`, check capabilities, run `authvora doctor`, migrate, mount `authvora/http`, and map the host's workspace or organization label onto AuthVora `tenant`. That procedure is not runnable today. Hosts can already point `AUTHVORA_DATABASE_URL` at sqlite, postgres, or mysql and run `authvora migrate`. See [storage and migrations](../../docs/guides/storage-and-migrations.md).
 
 ## Stop conditions
 
@@ -28,7 +28,7 @@ Stop and tell the user when the request needs any of these:
 
 ## Which feature for which need
 
-Planned only. Do not enable these. The registry is not implemented. See [docs/features.md](../../docs/features.md).
+Registered. Optional feature migrations are empty. Do not enable these for a host integration yet. See [docs/features.md](../../docs/features.md).
 
 | Need | Feature id | ADR |
 | --- | --- | --- |

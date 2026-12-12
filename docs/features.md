@@ -1,8 +1,8 @@
 # Features
 
-Planned v1 feature ids. **None of these are implemented or `tested`.** The registry does not exist yet. [packages/authvora/capabilities.json](../packages/authvora/capabilities.json) stays `{ "version": 1, "features": [] }` until a later step adds entries that match the rules in [ADR 0006](../adr/0006-feature-selection.md) and [ADR 0008](../adr/0008-agent-surface.md).
+v1 feature ids. The registry is the only assignment of tables, routes, events, config keys, and env keys ([ADR 0006](../adr/0006-feature-selection.md)). **None of these are `tested`.** [packages/authvora/capabilities.json](../packages/authvora/capabilities.json) stays `{ "version": 1, "features": [] }` until a feature meets [ADR 0008](../adr/0008-agent-surface.md).
 
-Core is always on once storage exists. Every other row is opt-in. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
+`core` is always on. `authvora migrate` creates its tables. See [Storage and migrations](guides/storage-and-migrations.md). Every other row is opt-in and currently records an empty migration until that feature's step ships. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
 
 | Feature id | Planned role | ADR |
 | --- | --- | --- |

@@ -1,14 +1,16 @@
 # AuthVora
 
-Implementation is in progress. Architecture is locked in `adr/`. Public exports exist and throw or return placeholders. No auth behavior is implemented. Do not treat this file as an integration guide yet. See [capabilities.json](packages/authvora/capabilities.json) (`features` is empty; nothing is `tested`).
+Implementation is in progress. Architecture is locked in `adr/`. Storage, `authvora migrate`, and the feature registry exist. Signup, sessions, and HTTP auth are not implemented. Do not treat this file as an integration guide yet. See [capabilities.json](packages/authvora/capabilities.json) (`features` is empty; nothing is `tested`).
 
 ## Start here
 
 - [README](README.md)
 - [Agents working on this repo](AGENTS.md)
-- [Skill](skills/authvora/SKILL.md) — scaffold and ADR phase; not ready to integrate
+- [Skill](skills/authvora/SKILL.md) — storage and the feature registry exist; not ready to integrate auth
 - [Limitations](docs/limitations.md) — non-goals and residual security risks
 - [Planned features](docs/features.md) — feature ids, not tested
+- [Storage and migrations](docs/guides/storage-and-migrations.md)
+- [Doctor](docs/agents/doctor.md)
 - [Security stub](docs/agents/security.md) — points at [ADR 0021](adr/0021-threat-model.md)
 - [Coexistence with Payvora](docs/agents/coexistence-payvora.md)
 - [Coexistence with Filevora](docs/agents/coexistence-filevora.md)

@@ -2,4 +2,5 @@
 
 ## Unreleased
 
-Scaffold of the AuthVora monorepo. Public package exports, the CLI help stub, and CI are in place. Architecture decisions 0000–0021 are accepted. Auth behavior is not implemented.
+- `authvora migrate` applies the core identity baseline on sqlite, postgres, and mysql. The feature registry lists v1 ids. Core is always on. Optional features record an empty baseline until their SQL ships.
+- Signup, login, HTTP, and MCP behavior are not implemented. `autoMigrate` defaults to false.
