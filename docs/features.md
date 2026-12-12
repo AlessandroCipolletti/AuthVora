@@ -1,14 +1,14 @@
 # Features
 
-v1 feature ids. The registry is the only assignment of tables, routes, events, config keys, and env keys ([ADR 0006](../adr/0006-feature-selection.md)). **`core` password signup and sessions are `tested`.** Every other id is registered and not `tested`. See [capabilities.json](../packages/authvora/capabilities.json) and [ADR 0008](../adr/0008-agent-surface.md).
+v1 feature ids. The registry is the only assignment of tables, routes, events, config keys, and env keys ([ADR 0006](../adr/0006-feature-selection.md)). **`core` password signup and sessions, `email-verification`, and `password-reset` are `tested`.** Every other id is registered and not `tested`. See [capabilities.json](../packages/authvora/capabilities.json) and [ADR 0008](../adr/0008-agent-surface.md).
 
 `core` is always on. `authvora migrate` creates its tables. See [Storage and migrations](guides/storage-and-migrations.md). Every other row is opt-in and currently records an empty migration until that feature's step ships. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
 
 | Feature id | Planned role | ADR |
 | --- | --- | --- |
 | `core` | Users, passwords, sessions, open or invite-only signup, terms gate, migrations, feature rows, audit. **Tested** for password signup and sessions. Session list HTTP is not mounted yet | [0004](../adr/0004-session-and-cookies.md), [0006](../adr/0006-feature-selection.md) |
-| `email-verification` | Verification tokens, grace, lockout signal | [0007](../adr/0007-host-hooks.md) |
-| `password-reset` | Reset tokens | [0004](../adr/0004-session-and-cookies.md) |
+| `email-verification` | Single-use verification token hashes, grace, and the lockout signal. **Tested.** See [Email verification](agents/email-verification.md) | [0007](../adr/0007-host-hooks.md) |
+| `password-reset` | Single-use reset token hashes. Confirm revokes sessions. **Tested.** See [Password reset](agents/password-reset.md) | [0004](../adr/0004-session-and-cookies.md) |
 | `oauth-google` | Google authorization code | [0005](../adr/0005-oauth-identity.md) |
 | `oauth-facebook` | Facebook authorization code | [0005](../adr/0005-oauth-identity.md) |
 | `oauth-github` | GitHub authorization code | [0020](../adr/0020-github-and-apple.md) |

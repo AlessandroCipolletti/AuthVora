@@ -16,8 +16,8 @@ The threat model is [ADR 0021](../../adr/0021-threat-model.md). Password session
 - Leave CSRF on for `cookie` and `both` auth modes.
 - Allowlist OAuth redirect URIs, post-login URLs, and MCP `returnUrl` values. Exact match.
 - Webhook endpoints must be public https URLs. Loopback is only for local development (`AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK`).
-- Do not set `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE` or `AUTHVORA_SKIP_EMAIL_VERIFICATION` in production.
+- Do not set `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE` or `AUTHVORA_SKIP_EMAIL_VERIFICATION` in production. Startup rejects both. The console flag prints verification and reset tokens. Development doctor warns. Verification and reset tokens are stored as SHA-256 hashes and are single use. Confirm clears the verification hash. A successful reset clears the reset hash and revokes every session for that user.
 
 ## What this page does not do yet
 
-Doctor covers the database, core migrations, and JWT secret strength. It does not yet check OAuth credentials, WebAuthn, or webhook keys. Password-session negatives (weak secret, refresh reuse, disabled login, CSRF) are in `packages/authvora/test/identity.test.js`. The remaining ADR 0021 negatives land with their features.
+Doctor covers the database, core migrations, JWT secret strength, and the development warnings for auth-mail flags. It does not yet check OAuth credentials, WebAuthn, or webhook keys. Password-session negatives (weak secret, refresh reuse, disabled login, CSRF) are in `packages/authvora/test/identity.test.js`. Email verification and password reset negatives are in `email-verification.test.js` and `password-reset.test.js`. The remaining ADR 0021 negatives land with their features.

@@ -1,6 +1,8 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. The methods below are the password and session surface. Other methods on the object are not part of this step.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, and password reset are the methods below. OAuth, passkeys, TOTP, tenancy, and MCP are not part of this surface yet.
+
+`createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes.
 
 Call `migrate()` before signup. `autoMigrate` defaults to false.
 
@@ -10,7 +12,7 @@ Call `migrate()` before signup. `autoMigrate` defaults to false.
 
 `input`: `email`, `password`, optional `firstName`, `lastName`, `preferredLanguage`, `acceptedTermsAndPrivacy`.
 
-Returns an issued session. `user.emailVerifiedAt` is null. `termsAcceptedAt` is set when acceptance is true, including when `requireAcceptedTerms` is false.
+Returns an issued session. `termsAcceptedAt` is set when acceptance is true, including when `requireAcceptedTerms` is false. `emailVerifiedAt` is null unless `email-verification` is enabled and `skipEmailVerification` is true. With the feature on and skip off, signup also sends `email_verification` mail.
 
 ### `users.login(input, context?)`
 
@@ -42,6 +44,8 @@ Accepts an access or refresh token. An unexpired access token revokes that sessi
 
 Returns `{ user, sessionId, tenantId: null, role: null }` after checking the signature, the access-token hash, the session row, and the user row. Expired tokens throw `SESSION_EXPIRED`. Revoked sessions throw `SESSION_REVOKED`. A disabled, deleted, or blacklisted user throws `ACCOUNT_DISABLED`.
 
+When `email-verification` is enabled, the result also includes `emailVerificationLockout` and `emailVerificationHoursRemaining`. Verify does not throw when the grace window has ended.
+
 ### `sessions.create(input)`
 
 Host-process only. Mints a session for `userId` without checking a password. Optional `amr` is a list of method ids such as `password`. Disabled users are rejected.
@@ -55,6 +59,36 @@ Session metadata: id, expiry, disabled, revokedAt, ip, userAgent, label, timesta
 ### `sessions.revokeAllForUser(userId)`
 
 HTTP list and delete routes are not mounted yet. These methods are for the host process.
+
+## `email`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `email-verification` is enabled. See [Email verification](../agents/email-verification.md).
+
+### `email.confirm(token, context?)`
+
+Returns an issued session. Success sets `emailVerifiedAt` and clears the token. A second use of that token is `INVALID_VERIFICATION_TOKEN`.
+
+### `email.send(accessToken)`
+
+Sends another verification message for the access token's user. Returns `{ message, retryAfterSeconds }`. Too soon is `RESEND_COOLDOWN`.
+
+### `email.lockoutStatus(userId)`
+
+Returns `{ lockout, hoursRemaining }` using the configured grace and `now`.
+
+`isEmailVerificationLockout(user, { graceHours }, now?)` and `assertEmailVerificationUnlocked(user, { graceHours }, now?)` are pure helpers. The assert throws `EMAIL_NOT_VERIFIED_LOCKOUT`.
+
+## `password`
+
+Present on every instance. Calls throw `FEATURE_DISABLED` until `password-reset` is enabled. See [Password reset](../agents/password-reset.md).
+
+### `password.requestReset(email)`
+
+Returns `{ message }`. The message does not depend on whether the account exists.
+
+### `password.reset({ token, password })`
+
+Returns `{ ok: true }`. Replaces the password and revokes every session for that user.
 
 ## Issued session
 

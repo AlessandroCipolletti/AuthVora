@@ -23,6 +23,29 @@ export interface DoctorReport {
   config: Record<string, unknown> | null
 }
 
+function developmentMailChecks(config: ResolvedConfig): DoctorCheck[] {
+  const checks: DoctorCheck[] = []
+  if (config.logAuthEmailsToConsole) {
+    checks.push({
+      id: 'auth-email-console',
+      ok: false,
+      severity: 'warning',
+      code: 'AUTH_EMAILS_CONSOLE',
+      detail: 'AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE is on. Mail bodies are printed. Turn it off before production.',
+    })
+  }
+  if (config.skipEmailVerification) {
+    checks.push({
+      id: 'skip-email-verification',
+      ok: false,
+      severity: 'warning',
+      code: 'SKIP_EMAIL_VERIFICATION',
+      detail: 'AUTHVORA_SKIP_EMAIL_VERIFICATION is on. Turn it off before production.',
+    })
+  }
+  return checks
+}
+
 function finish(checks: DoctorCheck[], extra: Omit<DoctorReport, 'ok' | 'checks' | 'warnings'>): DoctorReport {
   return {
     ok: checks.every((check) => check.ok || check.severity === 'warning'),
@@ -77,6 +100,8 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
     code: migrationsOk ? 'MIGRATIONS_APPLIED' : 'MIGRATIONS_PENDING',
     detail: migrationsOk ? 'Core baseline is applied.' : `Pending: ${pendingDetail}`,
   })
+
+  if (config.mode === 'development') checks.push(...developmentMailChecks(config))
 
   if (config.mode !== 'test') {
     const problem = jwtSecretProblem(config.jwtSecret)

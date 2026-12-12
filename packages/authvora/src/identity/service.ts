@@ -1,26 +1,34 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { jwtSecretProblem, type ResolvedConfig } from '../config.js'
+import { emailVerificationStatus } from '../email/lockout.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
+import { deliverMail } from '../mail/deliver.js'
 import { hashToken, hashesEqual, readToken, signToken, type TokenClaims } from './jwt.js'
 import { evaluatePassword, hashPassword, passwordTooLong, passwordsMatch } from './password.js'
-import { IdentityRepository } from './repository.js'
+import { IdentityRepository, type PasswordResetRecord } from './repository.js'
 import type { AuthvoraStore } from '../storage/store.js'
 import type {
   AuthvoraEvent,
   AuthvoraEventName,
+  AuthvoraMail,
+  AuthvoraMailType,
   AuthvoraUser,
   ChangePasswordInput,
   CreateSessionInput,
   IssuedSession,
   LoginInput,
+  PasswordResetInput,
   RequestContext,
   SessionResult,
   SessionSummary,
   SignupInput,
   UpdateProfileInput,
+  VerificationSendResult,
   VerifiedAccess,
 } from './types.js'
 
+const RESET_MESSAGE = 'If an account exists for that email, a password reset link will be sent.'
+const VERIFY_SENT_MESSAGE = 'A new verification link has been sent.'
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password.'
 const SESSION_EXPIRED_MESSAGE = 'Session expired.'
 const SESSION_REVOKED_MESSAGE = 'Session revoked.'
@@ -64,7 +72,7 @@ export class IdentityService {
     const profile = profileFields(input)
     const now = this.config.now()
     const iso = now.toISOString()
-    const user: AuthvoraUser = {
+    const draft: AuthvoraUser = {
       id: randomUUID(),
       email,
       firstName: profile.firstName,
@@ -79,6 +87,8 @@ export class IdentityService {
       createdAt: iso,
       updatedAt: iso,
     }
+    const verification = this.#verificationForSignup(draft, now, iso)
+    const user: AuthvoraUser = { ...draft, emailVerifiedAt: verification.emailVerifiedAt }
     const passwordHash = await hashPassword(password, this.config.bcryptCost)
     const events: AuthvoraEvent[] = []
     let session: SessionResult | undefined
@@ -93,6 +103,10 @@ export class IdentityService {
           lastName: user.lastName,
           preferredLanguage: user.preferredLanguage,
           termsAcceptedAt: user.termsAcceptedAt,
+          emailVerifiedAt: user.emailVerifiedAt,
+          verificationTokenHash: verification.tokenHash,
+          verificationExpiresAt: verification.expiresAt,
+          verificationSentAt: verification.sentAt,
           createdAt: iso,
         })
         await this.repo.insertActivePassword(user.id, randomUUID(), passwordHash, iso, this.config.passwordHistoryLimit)
@@ -100,6 +114,7 @@ export class IdentityService {
         await this.repo.audit(created, context)
         events.push(created)
         session = await this.#mint(user, context, ['password'], secret, events)
+        if (verification.mail) await deliverMail(this.config, verification.mail)
       })
     } catch (error) {
       rethrow(error)
@@ -298,7 +313,158 @@ export class IdentityService {
     if (session.expiresAt <= nowIso) throw new AuthvoraError('SESSION_EXPIRED', SESSION_EXPIRED_MESSAGE)
     const user = await this.repo.findUserById(session.userId)
     if (!user || !accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
-    return { user, sessionId: session.id, tenantId: null, role: null }
+    const verified: VerifiedAccess = { user, sessionId: session.id, tenantId: null, role: null }
+    if (this.#feature('email-verification')) {
+      const status = emailVerificationStatus(user, this.config.emailVerification, this.config.now())
+      verified.emailVerificationLockout = status.lockout
+      verified.emailVerificationHoursRemaining = status.hoursRemaining
+    }
+    return verified
+  }
+
+  async sendVerification(accessToken: string): Promise<VerificationSendResult> {
+    this.#requireFeature('email-verification')
+    if (this.config.skipEmailVerification) throw new AuthvoraError('INVALID_INPUT', 'Email verification is not required.')
+    const verified = await this.verifyAccess(accessToken)
+    if (verified.user.emailVerifiedAt) throw new AuthvoraError('INVALID_INPUT', 'Email is already verified.')
+    const now = this.config.now()
+    const iso = now.toISOString()
+    const cooldown = this.config.emailVerification.resendCooldownSeconds
+    const token = randomToken()
+    const expiresAt = new Date(now.getTime() + this.config.emailVerification.tokenTtlHours * 3_600_000).toISOString()
+    try {
+      await this.repo.transaction(async () => {
+        const user = await this.repo.findUserById(verified.user.id)
+        if (!user || !accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
+        if (user.emailVerifiedAt) throw new AuthvoraError('INVALID_INPUT', 'Email is already verified.')
+        const sentAt = await this.repo.emailVerificationSentAt(user.id)
+        const retryAfterSeconds = cooldownRemaining(sentAt, now, cooldown)
+        if (retryAfterSeconds > 0) {
+          throw new AuthvoraError('RESEND_COOLDOWN', 'Verification email was sent recently.', { retryAfterSeconds })
+        }
+        await this.repo.setEmailVerification(user.id, hashToken(token), expiresAt, iso)
+        await deliverMail(this.config, this.#mail(user, 'email_verification', { token, expiresAt }))
+      })
+    } catch (error) {
+      rethrow(error)
+    }
+    return { message: VERIFY_SENT_MESSAGE, retryAfterSeconds: cooldown }
+  }
+
+  async confirmEmail(token: string, context: RequestContext = {}): Promise<IssuedSession> {
+    this.#requireFeature('email-verification')
+    const secret = this.#secret()
+    const raw = cleanOpaqueToken(token)
+    if (!raw) throw new AuthvoraError('INVALID_VERIFICATION_TOKEN', 'Verification link is invalid or expired.')
+    const tokenHash = hashToken(raw)
+    const now = this.config.now()
+    const iso = now.toISOString()
+    const events: AuthvoraEvent[] = []
+    let session: SessionResult | undefined
+    let welcome: AuthvoraUser | undefined
+    try {
+      await this.repo.transaction(async () => {
+        const found = await this.repo.findEmailVerification(tokenHash)
+        if (!found || !found.expiresAt || found.expiresAt <= iso || !hashesEqual(found.tokenHash, tokenHash)) {
+          throw new AuthvoraError('INVALID_VERIFICATION_TOKEN', 'Verification link is invalid or expired.')
+        }
+        if (!accountActive(found.user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
+        const marked = await this.repo.consumeEmailVerification(found.user.id, tokenHash, iso)
+        if (!marked) throw new AuthvoraError('INVALID_VERIFICATION_TOKEN', 'Verification link is invalid or expired.')
+        const user = { ...found.user, emailVerifiedAt: iso, updatedAt: iso }
+        const event = this.#event('email.verified', user.id, iso)
+        await this.repo.audit(event)
+        events.push(event)
+        welcome = user
+        session = await this.#mint(user, context, [], secret, events)
+      })
+    } catch (error) {
+      rethrow(error)
+    }
+    if (welcome) {
+      try {
+        await deliverMail(this.config, this.#mail(welcome, 'email_verified'))
+      } catch {
+        // A failed notice does not undo a confirmed address.
+      }
+    }
+    if (!session) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
+    return this.#finish(events, session)
+  }
+
+  async lockoutStatus(userId: string) {
+    this.#requireFeature('email-verification')
+    if (typeof userId !== 'string' || userId.trim() === '') throw new AuthvoraError('INVALID_INPUT', 'User id is required.')
+    const user = await this.repo.findUserById(userId)
+    if (!user) throw new AuthvoraError('INVALID_INPUT', 'User not found.')
+    return emailVerificationStatus(user, this.config.emailVerification, this.config.now())
+  }
+
+  async requestPasswordReset(email: unknown): Promise<{ message: string }> {
+    this.#requireFeature('password-reset')
+    const normalized = normalizeEmail(email)
+    if (!normalized) return { message: RESET_MESSAGE }
+    const user = await this.repo.findUserByEmail(normalized)
+    if (!user || user.deletedAt || user.blacklisted) return { message: RESET_MESSAGE }
+    const passwordHash = await this.repo.activePasswordHash(user.id)
+    if (!passwordHash) return { message: RESET_MESSAGE }
+    const now = this.config.now()
+    const iso = now.toISOString()
+    const token = randomToken()
+    const expiresAt = new Date(now.getTime() + this.config.passwordReset.ttlSeconds * 1000).toISOString()
+    const events: AuthvoraEvent[] = []
+    try {
+      await this.repo.transaction(async () => {
+        await this.repo.setPasswordReset(user.id, hashToken(token), expiresAt, iso)
+        const event = this.#event('password.reset_requested', user.id, iso)
+        await this.repo.audit(event)
+        events.push(event)
+        await deliverMail(this.config, this.#mail(user, 'password_reset', { token, expiresAt }))
+      })
+    } catch (error) {
+      if (isAuthvoraError(error) && error.code === 'EMAIL_SEND_FAILED') return { message: RESET_MESSAGE }
+      rethrow(error)
+    }
+    await this.#flush(events)
+    return { message: RESET_MESSAGE }
+  }
+
+  async resetPassword(input: PasswordResetInput): Promise<{ ok: true }> {
+    this.#requireFeature('password-reset')
+    const raw = cleanOpaqueToken(input?.token)
+    if (!raw) throw new AuthvoraError('INVALID_RESET_TOKEN', 'Password reset link is invalid or expired.')
+    if (typeof input.password !== 'string') throw new AuthvoraError('INVALID_INPUT', 'Password is required.')
+    const now = this.config.now()
+    const iso = now.toISOString()
+    const tokenHash = hashToken(raw)
+    const found = usableReset(await this.repo.findPasswordReset(tokenHash), tokenHash, iso)
+    if (!found) throw new AuthvoraError('INVALID_RESET_TOKEN', 'Password reset link is invalid or expired.')
+    const policy = evaluatePassword(input.password, this.config.passwordPolicy)
+    if (!policy.valid) {
+      throw new AuthvoraError('PASSWORD_TOO_WEAK', 'Password does not meet the policy.', { missing: policy.missing })
+    }
+    const nextHash = await hashPassword(input.password, this.config.bcryptCost)
+    const events: AuthvoraEvent[] = []
+    try {
+      await this.repo.transaction(async () => {
+        const consumed = await this.repo.consumePasswordReset(found.user.id, tokenHash, iso)
+        if (!consumed) throw new AuthvoraError('INVALID_RESET_TOKEN', 'Password reset link is invalid or expired.')
+        await this.repo.insertActivePassword(found.user.id, randomUUID(), nextHash, iso, this.config.passwordHistoryLimit)
+        const changed = this.#event('password.changed', found.user.id, iso)
+        await this.repo.audit(changed)
+        events.push(changed)
+        const revoked = await this.repo.revokeAllForUser(found.user.id, iso)
+        if (revoked > 0) {
+          const cleared = this.#event('session.revoked', found.user.id, iso, { reason: 'password_reset' })
+          await this.repo.audit(cleared)
+          events.push(cleared)
+        }
+      })
+    } catch (error) {
+      rethrow(error)
+    }
+    await this.#flush(events)
+    return { ok: true }
   }
 
   async listForUser(userId: string): Promise<SessionSummary[]> {
@@ -501,6 +667,47 @@ export class IdentityService {
     }
   }
 
+  #verificationForSignup(user: AuthvoraUser, now: Date, iso: string): {
+    emailVerifiedAt: string | null
+    tokenHash: string | null
+    expiresAt: string | null
+    sentAt: string | null
+    mail?: AuthvoraMail
+  } {
+    if (!this.#feature('email-verification')) {
+      return { emailVerifiedAt: null, tokenHash: null, expiresAt: null, sentAt: null }
+    }
+    if (this.config.skipEmailVerification) {
+      return { emailVerifiedAt: iso, tokenHash: null, expiresAt: null, sentAt: null }
+    }
+    const token = randomToken()
+    const expiresAt = new Date(now.getTime() + this.config.emailVerification.tokenTtlHours * 3_600_000).toISOString()
+    return {
+      emailVerifiedAt: null,
+      tokenHash: hashToken(token),
+      expiresAt,
+      sentAt: iso,
+      mail: this.#mail(user, 'email_verification', { token, expiresAt }),
+    }
+  }
+
+  #mail(user: AuthvoraUser, type: AuthvoraMailType, extra?: { token: string; expiresAt: string }): AuthvoraMail {
+    const data: AuthvoraMail['data'] = { firstName: user.firstName, lastName: user.lastName }
+    if (extra) {
+      data.token = extra.token
+      data.expiresAt = extra.expiresAt
+    }
+    return { type, to: user.email, locale: user.preferredLanguage, data }
+  }
+
+  #feature(id: 'email-verification' | 'password-reset'): boolean {
+    return this.config.features.includes(id)
+  }
+
+  #requireFeature(id: 'email-verification' | 'password-reset'): void {
+    if (!this.#feature(id)) throw new AuthvoraError('FEATURE_DISABLED', `Feature ${id} is not enabled.`)
+  }
+
   #assertPasswordMethod(): void {
     if (!this.config.loginMethods.includes('password')) {
       throw new AuthvoraError('LOGIN_METHOD_DISABLED', 'Password login is not enabled.')
@@ -524,6 +731,34 @@ export class IdentityService {
 
 function accountActive(user: AuthvoraUser): boolean {
   return !user.disabled && !user.blacklisted && user.deletedAt === null
+}
+
+function randomToken(): string {
+  return randomBytes(32).toString('base64url')
+}
+
+function cleanOpaqueToken(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const token = value.trim()
+  if (token.length < 20 || token.length > 512) return null
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) return null
+  return token
+}
+
+function cooldownRemaining(sentAt: string | null, now: Date, cooldownSeconds: number): number {
+  if (!sentAt) return 0
+  const sent = Date.parse(sentAt)
+  if (!Number.isFinite(sent)) return 0
+  const elapsed = (now.getTime() - sent) / 1000
+  if (elapsed >= cooldownSeconds) return 0
+  return Math.max(1, Math.ceil(cooldownSeconds - elapsed))
+}
+
+function usableReset(found: PasswordResetRecord | undefined, tokenHash: string, iso: string): PasswordResetRecord | undefined {
+  if (!found || !found.expiresAt || found.expiresAt <= iso) return undefined
+  if (!hashesEqual(found.tokenHash, tokenHash)) return undefined
+  if (found.user.deletedAt || found.user.blacklisted) return undefined
+  return found
 }
 
 function normalizeEmail(value: unknown): string | null {

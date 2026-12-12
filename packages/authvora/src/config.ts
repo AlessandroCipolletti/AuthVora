@@ -27,6 +27,16 @@ export interface CookieSettings {
   secure: CookieSecure
 }
 
+export interface EmailVerificationSettings {
+  graceHours: number
+  resendCooldownSeconds: number
+  tokenTtlHours: number
+}
+
+export interface PasswordResetSettings {
+  ttlSeconds: number
+}
+
 export interface AuthvoraConfigInput {
   storage: { databaseUrl: string; sqlite?: SqliteImplementation }
   features?: string | readonly string[]
@@ -54,6 +64,16 @@ export interface AuthvoraConfigInput {
     secure?: CookieSecure
   }
   hooks?: AuthvoraHooks
+  emailVerification?: {
+    graceHours?: number
+    resendCooldownSeconds?: number
+    tokenTtlHours?: number
+  }
+  passwordReset?: {
+    ttlSeconds?: number
+  }
+  skipEmailVerification?: boolean
+  logAuthEmailsToConsole?: boolean
 }
 
 export interface ResolvedConfig {
@@ -76,6 +96,10 @@ export interface ResolvedConfig {
   passwordPolicy?: PasswordPolicy
   cookies: CookieSettings
   hooks: AuthvoraHooks
+  emailVerification: EmailVerificationSettings
+  passwordReset: PasswordResetSettings
+  skipEmailVerification: boolean
+  logAuthEmailsToConsole: boolean
 }
 
 const WEAK_SECRETS = new Set(['secret', 'password', 'changeme', 'authvora', 'test', 'jwt', 'change-me'])
@@ -168,6 +192,12 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     cookieSecure: config.cookies.secure,
     cookieDomain: config.cookies.domain ?? null,
     hasSendMail: Boolean(config.hooks.sendMail),
+    skipEmailVerification: config.skipEmailVerification,
+    logAuthEmailsToConsole: config.logAuthEmailsToConsole,
+    emailVerificationGraceHours: config.emailVerification.graceHours,
+    emailVerificationResendCooldownSeconds: config.emailVerification.resendCooldownSeconds,
+    emailVerificationTokenTtlHours: config.emailVerification.tokenTtlHours,
+    passwordResetTtlSeconds: config.passwordReset.ttlSeconds,
   }
 }
 
@@ -198,6 +228,40 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     throw new AuthvoraError('INVALID_CONFIG', 'bcrypt cost must be at least 12 outside test mode.')
   }
   const cookies = resolveCookies(input, env)
+  const emailVerification: EmailVerificationSettings = {
+    graceHours: resolveInt(input.emailVerification?.graceHours, undefined, 24, 1, 8760, 'email verification grace hours'),
+    resendCooldownSeconds: resolveInt(
+      input.emailVerification?.resendCooldownSeconds,
+      undefined,
+      60,
+      1,
+      86_400,
+      'email verification resend cooldown',
+    ),
+    tokenTtlHours: resolveInt(input.emailVerification?.tokenTtlHours, undefined, 24, 1, 168, 'email verification token TTL'),
+  }
+  const passwordReset: PasswordResetSettings = {
+    ttlSeconds: resolveInt(input.passwordReset?.ttlSeconds, undefined, 3600, 60, 604_800, 'password reset TTL'),
+  }
+  const skipEmailVerification = resolveBool(input.skipEmailVerification, env.AUTHVORA_SKIP_EMAIL_VERIFICATION, false, 'AUTHVORA_SKIP_EMAIL_VERIFICATION')
+  const logAuthEmailsToConsole = resolveBool(
+    input.logAuthEmailsToConsole,
+    env.AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE,
+    false,
+    'AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE',
+  )
+  if (mode === 'production' && skipEmailVerification) {
+    throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_SKIP_EMAIL_VERIFICATION is not allowed in production.')
+  }
+  if (mode === 'production' && logAuthEmailsToConsole) {
+    throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE is not allowed in production.')
+  }
+  const hooks = input.hooks ?? {}
+  const needsVerificationMail = features.includes('email-verification') && !skipEmailVerification && !logAuthEmailsToConsole
+  const needsResetMail = features.includes('password-reset') && !logAuthEmailsToConsole
+  if ((needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
+    throw new AuthvoraError('INVALID_CONFIG', 'sendMail is required when email verification or password reset is enabled.')
+  }
   return {
     databaseUrl,
     sqliteDriver: input.storage.sqlite,
@@ -217,7 +281,11 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     passwordHistoryLimit: resolveInt(input.passwordHistoryLimit, env.AUTHVORA_PASSWORD_HISTORY_LIMIT, 5, 0, 20, 'password history limit'),
     passwordPolicy: input.passwordPolicy,
     cookies,
-    hooks: input.hooks ?? {},
+    hooks,
+    emailVerification,
+    passwordReset,
+    skipEmailVerification,
+    logAuthEmailsToConsole,
   }
 }
 

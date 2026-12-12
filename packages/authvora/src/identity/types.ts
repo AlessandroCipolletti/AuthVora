@@ -70,6 +70,8 @@ export interface VerifiedAccess {
   sessionId: string
   tenantId: string | null
   role: string | null
+  emailVerificationLockout?: boolean
+  emailVerificationHoursRemaining?: number | null
 }
 
 export interface SessionSummary {
@@ -92,6 +94,8 @@ export type AuthvoraEventName =
   | 'session.refreshed'
   | 'session.revoked'
   | 'password.changed'
+  | 'email.verified'
+  | 'password.reset_requested'
 
 export interface AuthvoraEvent {
   schemaVersion: 1
@@ -105,10 +109,30 @@ export interface AuthvoraEvent {
   email?: string
 }
 
+export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset'
+
+export interface AuthvoraMailData {
+  firstName: string | null
+  lastName: string | null
+  token?: string
+  expiresAt?: string
+}
+
 export interface AuthvoraMail {
-  kind: string
+  type: AuthvoraMailType
   to: string
-  locale?: string | null
+  locale: string | null
+  data: AuthvoraMailData
+}
+
+export interface VerificationSendResult {
+  message: string
+  retryAfterSeconds: number
+}
+
+export interface PasswordResetInput {
+  token: string
+  password: string
 }
 
 export interface AuthvoraHooks {

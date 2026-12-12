@@ -18,6 +18,10 @@ const ROUTES: Record<string, string> = {
   '/v1/refresh': 'POST',
   '/v1/verify': 'POST',
   '/v1/me': 'PATCH',
+  '/v1/email/confirm': 'POST',
+  '/v1/email/resend': 'POST',
+  '/v1/password/request-reset': 'POST',
+  '/v1/password/reset': 'POST',
 }
 
 export function createAuthvoraHandler(options?: AuthvoraHandlerOptions): (request: Request) => Promise<Response> {
@@ -92,6 +96,28 @@ async function route(
     if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
     return json(await authvora.sessions.verifyAccess(token), 200)
   }
+  if (path === '/v1/email/confirm') {
+    requireFeature(authvora, 'email-verification')
+    const session = await authvora.email.confirm(field(body, 'token'), context)
+    const shaped = presentSession(session, request, options, transport)
+    return json(shaped.body, 200, shaped.cookies)
+  }
+  if (path === '/v1/email/resend') {
+    requireFeature(authvora, 'email-verification')
+    const token = accessToken(request, body, transport)
+    if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+    return json(await authvora.email.send(token), 200)
+  }
+  if (path === '/v1/password/request-reset') {
+    requireFeature(authvora, 'password-reset')
+    return json(await authvora.password.requestReset(field(body, 'email')), 200)
+  }
+  if (path === '/v1/password/reset') {
+    requireFeature(authvora, 'password-reset')
+    const data = record(body)
+    await authvora.password.reset({ token: field(data, 'token'), password: field(data, 'password') })
+    return json({ ok: true }, 200)
+  }
   const token = accessToken(request, body, transport)
   if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
   const verified = await authvora.sessions.verifyAccess(token)
@@ -146,6 +172,10 @@ function secureNow(request: Request, options: AuthvoraHandlerOptions, transport:
   if (typeof transport.cookies.secure === 'boolean') return transport.cookies.secure
   if (new URL(request.url).protocol === 'https:') return true
   return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https'
+}
+
+function requireFeature(authvora: Authvora, id: 'email-verification' | 'password-reset'): void {
+  if (!authvora.features.selected.includes(id)) throw new AuthvoraError('FEATURE_DISABLED', `Feature ${id} is not enabled.`)
 }
 
 function assertCsrf(request: Request, options: AuthvoraHandlerOptions, transport: SessionTransport): void {
@@ -239,11 +269,12 @@ function record(body: unknown): Record<string, unknown> {
   return body as Record<string, unknown>
 }
 
-function json(body: unknown, status: number, cookies: string[] = []): Response {
+function json(body: unknown, status: number, cookies: string[] = [], extra: Record<string, string> = {}): Response {
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   })
+  for (const [key, value] of Object.entries(extra)) headers.set(key, value)
   for (const cookie of cookies) headers.append('set-cookie', cookie)
   return new Response(JSON.stringify(body), { status, headers })
 }
@@ -253,7 +284,12 @@ function errorResponse(error: unknown): Response {
     const message = error.code === 'DATABASE_UNREACHABLE' || error.code === 'MIGRATION_FAILED' ? 'Request failed.' : error.message
     const body: Record<string, unknown> = { code: error.code, message }
     if (error.code === 'PASSWORD_TOO_WEAK' && Array.isArray(error.details.missing)) body.missing = error.details.missing
-    return json(body, error.httpStatus)
+    const extra: Record<string, string> = {}
+    if (error.code === 'RESEND_COOLDOWN' && typeof error.details.retryAfterSeconds === 'number') {
+      body.retryAfterSeconds = error.details.retryAfterSeconds
+      extra['retry-after'] = String(error.details.retryAfterSeconds)
+    }
+    return json(body, error.httpStatus, [], extra)
   }
   return json({ code: 'DATABASE_UNREACHABLE', message: 'Request failed.' }, 500)
 }

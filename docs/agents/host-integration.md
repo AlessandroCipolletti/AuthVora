@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup and login are implemented. Email verification, password reset, OAuth, passkeys, TOTP, tenancy, and MCP are not. Do not invent those flows in the host. Enable the matching AuthVora feature when it is `tested` in [capabilities.json](capabilities.json).
+Password signup, login, email verification, and password reset are implemented. OAuth, passkeys, TOTP, tenancy, and MCP are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -42,7 +42,7 @@ The CSRF header can be any non-empty value, conventionally `1`. A cross-site HTM
 
 ## Signup and login
 
-`requireAcceptedTerms` defaults to true. Signup then needs `acceptedTermsAndPrivacy: true`, which sets `termsAcceptedAt`. Signup leaves `emailVerifiedAt` null. There is no verification mail in this step. `sendMail` may be passed now and is not called.
+`requireAcceptedTerms` defaults to true. Signup then needs `acceptedTermsAndPrivacy: true`, which sets `termsAcceptedAt`. With email verification off, signup leaves `emailVerifiedAt` null and does not call `sendMail`. With the feature on, signup sends the verification message unless `skipEmailVerification` or `AUTHVORA_SKIP_EMAIL_VERIFICATION` is set.
 
 `signupMode: 'inviteOnly'` rejects signup with `SIGNUP_INVITE_ONLY`. Invite redemption ships with tenancy.
 
@@ -61,12 +61,12 @@ Refresh rotates the refresh token. Presenting a refresh token that was already r
 | Hook | When |
 | --- | --- |
 | `onUserCreated` | After a committed signup |
-| `onEvent` | After each committed `user.created`, `user.updated`, `session.created`, `session.refreshed`, `session.revoked`, or `password.changed` |
-| `enrichSession` | After signup, login, refresh, or `sessions.create`. Return extra JSON fields. `accessToken`, `refreshToken`, `user`, and `sessionId` stay canonical |
+| `onEvent` | After each committed `user.created`, `user.updated`, `session.created`, `session.refreshed`, `session.revoked`, `password.changed`, `email.verified`, or `password.reset_requested` |
+| `enrichSession` | After signup, login, refresh, email confirm, or `sessions.create`. Return extra JSON fields. `accessToken`, `refreshToken`, `user`, and `sessionId` stay canonical |
 | `onSessionIssued` | After enrichment, with the response the caller receives |
-| `sendMail` | Accepted on the config object. Not called until a mail feature is enabled |
+| `sendMail` | Verification, the confirmed notice, and password reset. Required when either mail feature is on, unless the console flag covers it or email verification is skipped |
 
-Hooks run after the database commit. A hook that throws does not roll the user or session back. Keep hooks from throwing. `sessions.create` trusts the host process: it mints a session for a user id and does not check a password.
+`onEvent`, `onUserCreated`, `enrichSession`, and `onSessionIssued` run after the database commit. A throw from those hooks does not roll the user or session back. `sendMail` for a new verification message or a reset link runs in the same transaction as the token write. If it throws, that write rolls back. The confirmed notice runs after commit and a failure there does not undo confirm. Keep hooks from calling back into AuthVora. `sessions.create` trusts the host process: it mints a session for a user id and does not check a password.
 
 ## Config and env
 
@@ -88,6 +88,12 @@ Config on `createAuthvora` wins over the environment.
 | `cookies.domain` | `AUTHVORA_COOKIE_DOMAIN` | unset |
 | `cookies.sameSite` | `AUTHVORA_COOKIE_SAMESITE` | `Lax` |
 | `cookies.secure` | `AUTHVORA_COOKIE_SECURE` | `auto` |
+| `emailVerification.graceHours` | — | 24, when `email-verification` is on |
+| `emailVerification.resendCooldownSeconds` | — | 60 |
+| `emailVerification.tokenTtlHours` | — | 24 |
+| `passwordReset.ttlSeconds` | — | 3600, when `password-reset` is on |
+| `skipEmailVerification` | `AUTHVORA_SKIP_EMAIL_VERIFICATION` | false. Rejected in production |
+| `logAuthEmailsToConsole` | `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE` | false. Rejected in production. Prints the token |
 
 The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
 
@@ -96,5 +102,6 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 - Do not hand-roll JWT sessions, password hashing, or cookie auth for this host.
 - Do not put access tokens in `localStorage` when using cookie mode.
 - Do not log `AUTHVORA_JWT_SECRET`, refresh tokens, or passwords. `redactConfig` reports only `hasJwtSecret`.
-- Do not treat `emailVerifiedAt: null` as a bug. Verification is a later feature.
+- Do not treat `emailVerifiedAt: null` as a bug when `email-verification` is off. When it is on, null means the address is not confirmed yet.
+- Do not hand-roll email verification or password reset. Both are `tested`.
 - Do not enable OAuth, tenancy, MFA, or MCP from this page. They are not `tested`.

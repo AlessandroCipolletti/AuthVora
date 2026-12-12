@@ -1,6 +1,6 @@
 # REST API
 
-`createAuthvoraHandler` mounts these routes. Other registry routes are not mounted yet.
+`createAuthvoraHandler` mounts these routes. Email and password routes return `FEATURE_DISABLED` when that feature is off. Other registry routes are not mounted yet.
 
 | Method | Path | Auth | Success |
 | --- | --- | --- | --- |
@@ -10,8 +10,14 @@
 | `POST` | `/v1/refresh` | Refresh token | 200 session |
 | `POST` | `/v1/verify` | Access token | 200 `{ user, sessionId, tenantId, role }` |
 | `PATCH` | `/v1/me` | Access token | 200 `{ user }` |
+| `POST` | `/v1/email/confirm` | Public token | 200 session. Requires `email-verification` |
+| `POST` | `/v1/email/resend` | Access token | 200 `{ message, retryAfterSeconds }`. Requires `email-verification` |
+| `POST` | `/v1/password/request-reset` | Public | 200 `{ message }`, same text for every email. Requires `password-reset` |
+| `POST` | `/v1/password/reset` | Public token | 200 `{ ok: true }`. Requires `password-reset` |
 
-JSON field names are camelCase: `email`, `password`, `acceptedTermsAndPrivacy`, `firstName`, `lastName`, `preferredLanguage`, `accessToken`, `refreshToken`.
+Confirm takes `{ token }`. Resend uses the same access token as `PATCH /v1/me`. Request-reset takes `{ email }`. Reset takes `{ token, password }`. When the feature is off, these four routes return `FEATURE_DISABLED` (404). With `email-verification` on, `POST /v1/verify` also returns `emailVerificationLockout` and `emailVerificationHoursRemaining`. Verify stays 200 after the grace window.
+
+JSON field names are camelCase: `email`, `password`, `acceptedTermsAndPrivacy`, `firstName`, `lastName`, `preferredLanguage`, `accessToken`, `refreshToken`, `token`.
 
 Bearer mode reads `Authorization: Bearer` and then a JSON token field. It does not set cookies. Logout sends the access token and the refresh token when both are present. An expired token does not revoke the session.
 

@@ -4,6 +4,8 @@ import test from 'node:test'
 
 const ALLOWED = {
   core: ['identity.test.js'],
+  'email-verification': ['email-verification.test.js'],
+  'password-reset': ['password-reset.test.js'],
 }
 
 test('tested capabilities match the allowlist and the agent copy', () => {

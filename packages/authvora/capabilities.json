@@ -5,6 +5,16 @@
       "id": "core",
       "status": "tested",
       "tests": ["identity.test.js"]
+    },
+    {
+      "id": "email-verification",
+      "status": "tested",
+      "tests": ["email-verification.test.js"]
+    },
+    {
+      "id": "password-reset",
+      "status": "tested",
+      "tests": ["password-reset.test.js"]
     }
   ]
 }

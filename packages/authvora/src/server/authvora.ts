@@ -1,16 +1,19 @@
 import { resolveConfig, redactConfig, type AuthMode, type AuthvoraConfigInput, type CookieSettings, type ResolvedConfig } from '../config.js'
 import { AuthvoraError, sanitizeDbError } from '../errors.js'
 import { IdentityService } from '../identity/service.js'
+import type { EmailVerificationStatus } from '../email/lockout.js'
 import type {
   AuthvoraUser,
   ChangePasswordInput,
   CreateSessionInput,
   IssuedSession,
   LoginInput,
+  PasswordResetInput,
   RequestContext,
   SessionSummary,
   SignupInput,
   UpdateProfileInput,
+  VerificationSendResult,
   VerifiedAccess,
 } from '../identity/types.js'
 import { featureListReport, type FeatureListReport } from '../features/list.js'
@@ -58,6 +61,17 @@ export class Authvora {
     revokeAllForUser: (userId: string) => Promise<{ revoked: number }>
   }
 
+  readonly email: {
+    send: (accessToken: string) => Promise<VerificationSendResult>
+    confirm: (token: string, context?: RequestContext) => Promise<IssuedSession>
+    lockoutStatus: (userId: string) => Promise<EmailVerificationStatus>
+  }
+
+  readonly password: {
+    requestReset: (email: string) => Promise<{ message: string }>
+    reset: (input: PasswordResetInput) => Promise<{ ok: true }>
+  }
+
   #config: ResolvedConfig
   #store?: AuthvoraStore
   #closed = false
@@ -82,6 +96,15 @@ export class Authvora {
       listForUser: (userId) => run((service) => service.listForUser(userId)),
       revoke: (sessionId) => run((service) => service.revoke(sessionId)),
       revokeAllForUser: (userId) => run((service) => service.revokeAllForUser(userId)),
+    }
+    this.email = {
+      send: (accessToken) => run((service) => service.sendVerification(accessToken)),
+      confirm: (token, context) => run((service) => service.confirmEmail(token, context)),
+      lockoutStatus: (userId) => run((service) => service.lockoutStatus(userId)),
+    }
+    this.password = {
+      requestReset: (email) => run((service) => service.requestPasswordReset(email)),
+      reset: (input) => run((service) => service.resetPassword(input)),
     }
     this.features = {
       selected: this.#config.features,

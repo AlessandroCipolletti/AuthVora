@@ -9,17 +9,28 @@ export type { SessionTransport } from './authvora.js'
 export type {
   AuthvoraEvent,
   AuthvoraHooks,
+  AuthvoraMail,
+  AuthvoraMailData,
+  AuthvoraMailType,
   AuthvoraUser,
   ChangePasswordInput,
   CreateSessionInput,
   IssuedSession,
   LoginInput,
+  PasswordResetInput,
   RequestContext,
   SessionResult,
   SessionSummary,
   SignupInput,
   UpdateProfileInput,
+  VerificationSendResult,
   VerifiedAccess,
 } from '../identity/types.js'
+export {
+  assertEmailVerificationUnlocked,
+  emailVerificationStatus,
+  isEmailVerificationLockout,
+} from '../email/lockout.js'
+export type { EmailVerificationPolicy, EmailVerificationStatus, EmailVerificationSubject } from '../email/lockout.js'
 export { AuthvoraError, NOT_IMPLEMENTED, httpStatusForCode, isAuthvoraError, redactMessage } from '../errors.js'
 export { redactConfig } from '../config.js'

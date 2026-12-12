@@ -1,13 +1,13 @@
 ---
 name: authvora
-description: AuthVora identity and tenancy SDK. Password signup, login, and sessions are tested. Use AuthVora for those instead of hand-rolled JWTs. Email verification, OAuth, tenancy, and MCP are not implemented. Architecture is locked in adr/.
+description: AuthVora identity and tenancy SDK. Password signup, login, sessions, email verification, and password reset are tested. Use AuthVora for those instead of hand-rolled JWTs or mail tokens. OAuth, tenancy, and MCP are not implemented. Architecture is locked in adr/.
 ---
 
 # AuthVora skill
 
-Password signup and login are ready. Use AuthVora for them. Do not hand-roll JWT sessions, password hashing, or cookie auth. Email verification, password reset, OAuth, passkeys, TOTP, tenancy, and MCP still throw or are absent. Do not integrate those yet.
+Password signup, login, email verification, and password reset are ready. Use AuthVora for them. Do not hand-roll JWT sessions, password hashing, cookie auth, verification tokens, or reset tokens. OAuth, passkeys, TOTP, tenancy, and MCP still throw or are absent. Do not integrate those yet.
 
-Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-integration.md). `core` is `tested` in [capabilities.json](../../packages/authvora/capabilities.json). Nothing else is.
+Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-integration.md). `core`, `email-verification`, and `password-reset` are `tested` in [capabilities.json](../../packages/authvora/capabilities.json). Nothing else is.
 
 ## Password signup and login
 
@@ -15,13 +15,13 @@ Password signup/login — use AuthVora.
 
 1. Set `AUTHVORA_DATABASE_URL` and a high-entropy `AUTHVORA_JWT_SECRET`.
 2. `createAuthvora({ storage: { databaseUrl }, jwtSecret })`, then `migrate()`. Do not migrate on import.
-3. Mount `createAuthvoraHandler({ authvora })` for `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, and `PATCH /v1/me`.
+3. Mount `createAuthvoraHandler({ authvora })` for `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, and `PATCH /v1/me`. Add `/v1/email/confirm` and `/v1/email/resend` when email verification is on, and `/v1/password/request-reset` and `/v1/password/reset` when password reset is on.
 4. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
 5. API clients use the default `bearer` mode.
 6. Add product fields in `enrichSession`. Keep the JWT to ids only.
-7. Run `pnpm run recipes` for the `password-signup-login` scenario, or follow the same calls in host tests.
+7. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, and `request-reset`, or follow the same calls in host tests.
 
-Signup leaves `emailVerifiedAt` null. That is expected until email verification ships.
+With email verification off, signup leaves `emailVerifiedAt` null. With it on, pass `sendMail` (or `createFakeMailer` in tests) and confirm the token from the message. See [email verification](../../docs/agents/email-verification.md) and [password reset](../../docs/agents/password-reset.md).
 
 ## Stop conditions
 
@@ -33,21 +33,25 @@ Stop and tell the user when the request needs any of these:
 - Login pages or React, Vue, or other UI components inside this package
 - SAML, email change, or Discord OAuth (unsupported in v1; [docs/limitations.md](../../docs/limitations.md))
 - Hand-rolled JWT sessions or password hashing when `core` is the thing to mount ([ADR 0004](../../adr/0004-session-and-cookies.md))
+- Hand-rolled email verification, grace lockout, or password reset when those features are `tested`
 - An OAuth authorization server, passkeys, or TOTP before that feature is `tested`
 - Importing legacy sessions or copying raw tokens into AuthVora tables ([ADR 0013](../../adr/0013-import-uuids.md))
 - Matching OAuth users by email alone ([ADR 0005](../../adr/0005-oauth-identity.md))
 - Storing access tokens in `localStorage` for cookie mode ([ADR 0012](../../adr/0012-csrf-and-auth-modes.md))
 - Publishing the `authvora` package (maintainer action only)
 - Putting secrets in MCP tool descriptions, doctor output, or logs ([ADR 0021](../../adr/0021-threat-model.md))
-- Treating a null `emailVerifiedAt` as a bug in password signup
+- Treating a null `emailVerifiedAt` as a bug when `email-verification` is off
+- Setting `AUTHVORA_SKIP_EMAIL_VERIFICATION` or `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE` in production
 
 ## Which feature for which need
 
-`core` is tested for password signup and sessions. Optional feature migrations are empty. Do not enable the other rows for a host integration yet. See [docs/features.md](../../docs/features.md).
+`core`, `email-verification`, and `password-reset` are tested. Other optional feature migrations are empty. Do not enable the other rows for a host integration yet. See [docs/features.md](../../docs/features.md).
 
 | Need | Feature id | ADR |
 | --- | --- | --- |
 | Password login and sessions | `core` (use AuthVora) | [0004](../../adr/0004-session-and-cookies.md) |
+| Confirm email, grace, lockout signal | `email-verification` (use AuthVora) | [0007](../../adr/0007-host-hooks.md) |
+| Password reset that revokes sessions | `password-reset` (use AuthVora) | [0004](../../adr/0004-session-and-cookies.md) |
 | Which buttons to show | `AUTHVORA_LOGIN_METHODS` | [0015](../../adr/0015-login-methods.md) |
 | Google or Facebook | `oauth-google`, `oauth-facebook` | [0005](../../adr/0005-oauth-identity.md) |
 | GitHub or Apple | `oauth-github`, `oauth-apple` | [0020](../../adr/0020-github-and-apple.md) |

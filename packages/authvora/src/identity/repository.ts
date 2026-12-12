@@ -60,7 +60,32 @@ export interface NewUser {
   lastName: string | null
   preferredLanguage: string | null
   termsAcceptedAt: string | null
+  emailVerifiedAt: string | null
+  verificationTokenHash: string | null
+  verificationExpiresAt: string | null
+  verificationSentAt: string | null
   createdAt: string
+}
+
+export interface EmailVerificationRecord {
+  user: AuthvoraUser
+  tokenHash: string
+  expiresAt: string | null
+  sentAt: string | null
+}
+
+export interface PasswordResetRecord {
+  user: AuthvoraUser
+  tokenHash: string
+  expiresAt: string | null
+}
+
+interface TokenRow extends UserRow {
+  email_verification_token_hash: string | null
+  email_verification_expires_at: string | null
+  email_verification_sent_at: string | null
+  password_reset_token_hash: string | null
+  password_reset_expires_at: string | null
 }
 
 export interface NewSession {
@@ -141,8 +166,21 @@ export class IdentityRepository {
         email_verified_at, email_verification_token_hash, email_verification_expires_at, email_verification_sent_at,
         password_reset_token_hash, password_reset_expires_at,
         disabled, deleted_at, blacklisted, is_admin, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, 0, 0, ?, ?)`,
-      [user.id, user.email, user.firstName, user.lastName, user.preferredLanguage, user.termsAcceptedAt, user.createdAt, user.createdAt],
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, NULL, 0, 0, ?, ?)`,
+      [
+        user.id,
+        user.email,
+        user.firstName,
+        user.lastName,
+        user.preferredLanguage,
+        user.termsAcceptedAt,
+        user.emailVerifiedAt,
+        user.verificationTokenHash,
+        user.verificationExpiresAt,
+        user.verificationSentAt,
+        user.createdAt,
+        user.createdAt,
+      ],
     )
   }
 
@@ -169,6 +207,73 @@ export class IdentityRepository {
     params.push(updatedAt, id)
     await this.store.db.run(`UPDATE authvora_users SET ${sets.join(', ')} WHERE id = ?`, params)
     return this.findUserById(id)
+  }
+
+  async setEmailVerification(userId: string, tokenHash: string, expiresAt: string, sentAt: string): Promise<void> {
+    await this.store.db.run(
+      `UPDATE authvora_users
+       SET email_verification_token_hash = ?, email_verification_expires_at = ?, email_verification_sent_at = ?, updated_at = ?
+       WHERE id = ?`,
+      [tokenHash, expiresAt, sentAt, sentAt, userId],
+    )
+  }
+
+  async consumeEmailVerification(userId: string, tokenHash: string, verifiedAt: string): Promise<boolean> {
+    const result = await this.store.db.run(
+      `UPDATE authvora_users
+       SET email_verified_at = ?, updated_at = ?, email_verification_token_hash = NULL, email_verification_expires_at = NULL
+       WHERE id = ? AND email_verification_token_hash = ? AND email_verified_at IS NULL AND email_verification_expires_at > ?`,
+      [verifiedAt, verifiedAt, userId, tokenHash, verifiedAt],
+    )
+    return result.changes === 1
+  }
+
+  async emailVerificationSentAt(userId: string): Promise<string | null> {
+    const row = await this.store.db.get<{ email_verification_sent_at: string | null }>(
+      'SELECT email_verification_sent_at FROM authvora_users WHERE id = ?',
+      [userId],
+    )
+    return text(row?.email_verification_sent_at)
+  }
+
+  async findEmailVerification(tokenHash: string): Promise<EmailVerificationRecord | undefined> {
+    const row = await this.store.db.get<TokenRow>('SELECT * FROM authvora_users WHERE email_verification_token_hash = ?', [tokenHash])
+    if (!row?.email_verification_token_hash) return undefined
+    return {
+      user: mapUser(row),
+      tokenHash: String(row.email_verification_token_hash),
+      expiresAt: text(row.email_verification_expires_at),
+      sentAt: text(row.email_verification_sent_at),
+    }
+  }
+
+  async setPasswordReset(userId: string, tokenHash: string, expiresAt: string, updatedAt: string): Promise<void> {
+    await this.store.db.run(
+      `UPDATE authvora_users
+       SET password_reset_token_hash = ?, password_reset_expires_at = ?, updated_at = ?
+       WHERE id = ?`,
+      [tokenHash, expiresAt, updatedAt, userId],
+    )
+  }
+
+  async consumePasswordReset(userId: string, tokenHash: string, updatedAt: string): Promise<boolean> {
+    const result = await this.store.db.run(
+      `UPDATE authvora_users
+       SET password_reset_token_hash = NULL, password_reset_expires_at = NULL, updated_at = ?
+       WHERE id = ? AND password_reset_token_hash = ? AND password_reset_expires_at > ?`,
+      [updatedAt, userId, tokenHash, updatedAt],
+    )
+    return result.changes === 1
+  }
+
+  async findPasswordReset(tokenHash: string): Promise<PasswordResetRecord | undefined> {
+    const row = await this.store.db.get<TokenRow>('SELECT * FROM authvora_users WHERE password_reset_token_hash = ?', [tokenHash])
+    if (!row?.password_reset_token_hash) return undefined
+    return {
+      user: mapUser(row),
+      tokenHash: String(row.password_reset_token_hash),
+      expiresAt: text(row.password_reset_expires_at),
+    }
   }
 
   async activePasswordHash(userId: string): Promise<string | undefined> {

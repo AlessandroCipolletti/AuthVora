@@ -22,5 +22,11 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `NOT_FOUND` | 404 | HTTP path is not mounted |
 | `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
 | `NOT_IMPLEMENTED` | 501 | MCP and other unfinished entry points |
+| `FEATURE_DISABLED` | 404 | Email verification or password reset was called while that feature is off |
+| `EMAIL_NOT_VERIFIED_LOCKOUT` | 403 | `assertEmailVerificationUnlocked` saw an unverified user past the grace window. Verify itself does not throw this |
+| `RESEND_COOLDOWN` | 429 | Verification mail was sent too recently. `retryAfterSeconds` is on the error and the HTTP body, and HTTP sets `Retry-After` |
+| `INVALID_VERIFICATION_TOKEN` | 400 | Confirm token is missing, unknown, expired, or already used |
+| `INVALID_RESET_TOKEN` | 400 | Reset token is missing, unknown, expired, or already used |
+| `EMAIL_SEND_FAILED` | 502 | `sendMail` threw during signup or resend. A throw during password-reset request is not returned; the generic success body is |
 
 `authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.

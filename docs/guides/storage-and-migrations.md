@@ -30,7 +30,7 @@ Importing the package does not migrate. `autoMigrate` defaults to **false**.
 - `authvora_session_accesses`
 - `authvora_audit_logs`
 
-Those tables store identity data only. There are no billing columns. Email verification and password-reset values are hashes on `authvora_users`, not raw tokens. Optional features are registered now. Until their steps ship, migrate records an empty version `0` baseline and creates no extra tables. A later step raises that version when it adds SQL.
+Those tables store identity data only. There are no billing columns. Email verification and password-reset values are hashes on `authvora_users`, not raw tokens. Those two features do not add tables, so migrate still records an empty version `0` baseline for them. Other optional features are registered now. Until their steps ship, migrate records an empty baseline and creates no extra tables. A later step raises that version when it adds SQL.
 
 `authvora migrate status` reports each baseline. Running migrate again is a no-op. `authvora features list` prints the registry as JSON. `features enable` and `features disable` are not available yet. Set `AUTHVORA_FEATURES`, or pass `features` to `createAuthvora`, and run migrate. Passing `features` wins over the environment variable. The CLI reads the environment, and `--features` overrides it for that command. Disabling a feature does not drop tables. There is no drop-tables command.
 
@@ -38,4 +38,4 @@ Those tables store identity data only. There are no billing columns. Email verif
 
 Store emails in a normalized form before insert. A host can use the same database URL as Payvora or Filevora. AuthVora only creates `authvora_*` tables.
 
-Password signup, login, and sessions are in [Host integration](../agents/host-integration.md). Email verification, OAuth, and tenancy are not implemented.
+Password signup, login, sessions, email verification, and password reset are in [Host integration](../agents/host-integration.md). OAuth and tenancy are not implemented.

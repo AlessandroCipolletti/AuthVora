@@ -203,7 +203,7 @@ export const CORE_FEATURE: CoreDefinition = {
 export const FEATURES: Record<FeatureId, FeatureDefinition> = {
   'email-verification': feature({
     id: 'email-verification',
-    summary: 'Verification token hashes, grace, and the lockout signal. Columns live on authvora_users.',
+    summary: 'Single-use verification token hashes, grace, and the lockout signal. Columns live on authvora_users.',
     requires: { all: [], any: [] },
     tables: [],
     routes: ['POST /v1/email/confirm', 'POST /v1/email/resend'],
@@ -215,6 +215,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     ],
     env: ['AUTHVORA_SKIP_EMAIL_VERIFICATION'],
     capabilities: ['email-verification'],
+    docs: 'docs/agents/email-verification.md',
   }),
   'password-reset': feature({
     id: 'password-reset',
@@ -226,6 +227,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     config: ['passwordReset.ttlSeconds'],
     env: [],
     capabilities: ['password-reset'],
+    docs: 'docs/agents/password-reset.md',
   }),
   'oauth-google': feature({
     id: 'oauth-google',
