@@ -38,4 +38,4 @@ Those tables store identity data only. There are no billing columns. Email verif
 
 Store emails in a normalized form before insert. A host can use the same database URL as Payvora or Filevora. AuthVora only creates `authvora_*` tables.
 
-`users.signup`, `sessions.refresh`, and the other auth methods still throw `NOT_IMPLEMENTED`.
+Password signup, login, and sessions are in [Host integration](../agents/host-integration.md). Email verification, OAuth, and tenancy are not implemented.

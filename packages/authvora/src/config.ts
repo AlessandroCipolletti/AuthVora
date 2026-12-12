@@ -1,5 +1,7 @@
 import { AuthvoraError } from './errors.js'
 import { resolveConfiguredFeatures } from './features/configured.js'
+import type { PasswordPolicy } from './identity/password.js'
+import type { AuthvoraHooks } from './identity/types.js'
 import {
   isLoginMethod,
   isSecondFactor,
@@ -12,6 +14,18 @@ import {
 import { assertSupportedDatabaseUrl, isSqliteUrl, type SqliteImplementation } from './storage/driver.js'
 
 export type AuthvoraMode = 'test' | 'development' | 'production'
+export type AuthMode = 'bearer' | 'cookie' | 'both'
+export type SignupMode = 'open' | 'inviteOnly'
+export type CookieSameSite = 'Lax' | 'Strict' | 'None'
+export type CookieSecure = boolean | 'auto'
+
+export interface CookieSettings {
+  accessName: string
+  refreshName: string
+  domain?: string
+  sameSite: CookieSameSite
+  secure: CookieSecure
+}
 
 export interface AuthvoraConfigInput {
   storage: { databaseUrl: string; sqlite?: SqliteImplementation }
@@ -24,6 +38,22 @@ export interface AuthvoraConfigInput {
   loginMethods?: string | readonly string[]
   secondFactors?: string | readonly string[]
   jwtSecret?: string
+  authMode?: AuthMode
+  signupMode?: SignupMode
+  requireAcceptedTerms?: boolean
+  accessTtlSeconds?: number
+  refreshTtlSeconds?: number
+  bcryptCost?: number
+  passwordHistoryLimit?: number
+  passwordPolicy?: PasswordPolicy
+  cookies?: {
+    accessName?: string
+    refreshName?: string
+    domain?: string
+    sameSite?: CookieSameSite
+    secure?: CookieSecure
+  }
+  hooks?: AuthvoraHooks
 }
 
 export interface ResolvedConfig {
@@ -36,6 +66,16 @@ export interface ResolvedConfig {
   loginMethods: readonly LoginMethod[]
   secondFactors: readonly SecondFactor[]
   jwtSecret?: string
+  authMode: AuthMode
+  signupMode: SignupMode
+  requireAcceptedTerms: boolean
+  accessTtlSeconds: number
+  refreshTtlSeconds: number
+  bcryptCost: number
+  passwordHistoryLimit: number
+  passwordPolicy?: PasswordPolicy
+  cookies: CookieSettings
+  hooks: AuthvoraHooks
 }
 
 const WEAK_SECRETS = new Set(['secret', 'password', 'changeme', 'authvora', 'test', 'jwt', 'change-me'])
@@ -115,6 +155,19 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     loginMethods: [...config.loginMethods],
     secondFactors: [...config.secondFactors],
     hasJwtSecret: Boolean(config.jwtSecret),
+    authMode: config.authMode,
+    signupMode: config.signupMode,
+    requireAcceptedTerms: config.requireAcceptedTerms,
+    accessTtlSeconds: config.accessTtlSeconds,
+    refreshTtlSeconds: config.refreshTtlSeconds,
+    bcryptCost: config.bcryptCost,
+    passwordHistoryLimit: config.passwordHistoryLimit,
+    cookieAccessName: config.cookies.accessName,
+    cookieRefreshName: config.cookies.refreshName,
+    cookieSameSite: config.cookies.sameSite,
+    cookieSecure: config.cookies.secure,
+    cookieDomain: config.cookies.domain ?? null,
+    hasSendMail: Boolean(config.hooks.sendMail),
   }
 }
 
@@ -134,15 +187,95 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const secondFactors = resolveSecondFactors(input, env)
   assertMethodFeatures(loginMethods, secondFactors, features)
   const jwtSecret = input.jwtSecret !== undefined ? input.jwtSecret : env.AUTHVORA_JWT_SECRET
+  const mode = resolveMode(input, env)
+  const accessTtlSeconds = resolveInt(input.accessTtlSeconds, env.AUTHVORA_ACCESS_TTL_SECONDS, 3600, 60, 86_400, 'access TTL')
+  const refreshTtlSeconds = resolveInt(input.refreshTtlSeconds, env.AUTHVORA_REFRESH_TTL_SECONDS, 7 * 24 * 60 * 60, 120, 90 * 86_400, 'refresh TTL')
+  if (refreshTtlSeconds <= accessTtlSeconds) {
+    throw new AuthvoraError('INVALID_CONFIG', 'Refresh TTL must be longer than access TTL.')
+  }
+  const bcryptCost = resolveInt(input.bcryptCost, env.AUTHVORA_BCRYPT_COST, 12, 4, 31, 'bcrypt cost')
+  if (bcryptCost < 12 && mode !== 'test') {
+    throw new AuthvoraError('INVALID_CONFIG', 'bcrypt cost must be at least 12 outside test mode.')
+  }
+  const cookies = resolveCookies(input, env)
   return {
     databaseUrl,
     sqliteDriver: input.storage.sqlite,
     features,
     autoMigrate: input.autoMigrate === true,
     now: input.now ?? (() => new Date()),
-    mode: resolveMode(input, env),
+    mode,
     loginMethods,
     secondFactors,
     jwtSecret: jwtSecret && jwtSecret.length > 0 ? jwtSecret : undefined,
+    authMode: resolveEnum(input.authMode, env.AUTHVORA_AUTH_MODE, ['bearer', 'cookie', 'both'] as const, 'bearer', 'auth mode'),
+    signupMode: resolveEnum(input.signupMode, env.AUTHVORA_SIGNUP_MODE, ['open', 'inviteOnly'] as const, 'open', 'signup mode'),
+    requireAcceptedTerms: resolveBool(input.requireAcceptedTerms, env.AUTHVORA_REQUIRE_ACCEPTED_TERMS, true, 'AUTHVORA_REQUIRE_ACCEPTED_TERMS'),
+    accessTtlSeconds,
+    refreshTtlSeconds,
+    bcryptCost,
+    passwordHistoryLimit: resolveInt(input.passwordHistoryLimit, env.AUTHVORA_PASSWORD_HISTORY_LIMIT, 5, 0, 20, 'password history limit'),
+    passwordPolicy: input.passwordPolicy,
+    cookies,
+    hooks: input.hooks ?? {},
   }
+}
+
+function resolveEnum<T extends string>(input: T | undefined, envValue: string | undefined, allowed: readonly T[], fallback: T, label: string): T {
+  const raw = input !== undefined ? input : envValue?.trim()
+  if (raw === undefined || raw === '') return fallback
+  if ((allowed as readonly string[]).includes(raw)) return raw as T
+  throw new AuthvoraError('INVALID_CONFIG', `Unknown ${label} ${raw}.`)
+}
+
+function resolveBool(input: boolean | undefined, envValue: string | undefined, fallback: boolean, label: string): boolean {
+  if (typeof input === 'boolean') return input
+  if (envValue === undefined || envValue.trim() === '') return fallback
+  if (envValue.trim() === 'true') return true
+  if (envValue.trim() === 'false') return false
+  throw new AuthvoraError('INVALID_CONFIG', `${label} must be true or false.`)
+}
+
+function resolveInt(input: number | undefined, envValue: string | undefined, fallback: number, min: number, max: number, label: string): number {
+  const raw = input !== undefined ? input : envValue !== undefined && envValue.trim() !== '' ? Number(envValue.trim()) : fallback
+  if (!Number.isInteger(raw) || raw < min || raw > max) {
+    throw new AuthvoraError('INVALID_CONFIG', `${label} must be an integer from ${min} to ${max}.`)
+  }
+  return raw
+}
+
+function resolveCookies(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv): CookieSettings {
+  const accessName = cookieName(input.cookies?.accessName ?? env.AUTHVORA_COOKIE_ACCESS_NAME, 'authvora_access', 'access cookie name')
+  const refreshName = cookieName(input.cookies?.refreshName ?? env.AUTHVORA_COOKIE_REFRESH_NAME, 'authvora_refresh', 'refresh cookie name')
+  if (accessName === refreshName) throw new AuthvoraError('INVALID_CONFIG', 'Access and refresh cookie names must differ.')
+  const sameSite = resolveEnum(input.cookies?.sameSite, env.AUTHVORA_COOKIE_SAMESITE, ['Lax', 'Strict', 'None'] as const, 'Lax', 'cookie SameSite')
+  const secure = resolveSecure(input.cookies?.secure, env.AUTHVORA_COOKIE_SECURE)
+  if (sameSite === 'None' && secure === false) {
+    throw new AuthvoraError('INVALID_CONFIG', 'SameSite=None requires a Secure cookie.')
+  }
+  const domainRaw = input.cookies?.domain ?? env.AUTHVORA_COOKIE_DOMAIN
+  let domain: string | undefined
+  if (domainRaw !== undefined && domainRaw.trim() !== '') {
+    domain = domainRaw.trim()
+    if (!/^[A-Za-z0-9.-]+$/.test(domain) || domain.length > 253) {
+      throw new AuthvoraError('INVALID_CONFIG', 'Cookie domain is invalid.')
+    }
+  }
+  return { accessName, refreshName, sameSite, secure, domain }
+}
+
+function cookieName(value: string | undefined, fallback: string, label: string): string {
+  const name = value === undefined || value.trim() === '' ? fallback : value.trim()
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new AuthvoraError('INVALID_CONFIG', `${label} must be a short token.`)
+  return name
+}
+
+function resolveSecure(input: CookieSecure | undefined, envValue: string | undefined): CookieSecure {
+  if (typeof input === 'boolean' || input === 'auto') return input
+  if (envValue === undefined || envValue.trim() === '') return 'auto'
+  const raw = envValue.trim()
+  if (raw === 'true') return true
+  if (raw === 'false') return false
+  if (raw === 'auto') return 'auto'
+  throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_COOKIE_SECURE must be true, false, or auto.')
 }

@@ -1,17 +1,22 @@
 # AuthVora
 
-Implementation is in progress. Architecture is locked in `adr/`. Storage, `authvora migrate`, and the feature registry exist. Signup, sessions, and HTTP auth are not implemented. Do not treat this file as an integration guide yet. See [capabilities.json](packages/authvora/capabilities.json) (`features` is empty; nothing is `tested`).
+Implementation is in progress. Architecture is locked in `adr/`. Password signup, login, and sessions are `tested`. Email verification, OAuth, tenancy, and MCP are not. See [capabilities.json](packages/authvora/capabilities.json).
 
 ## Start here
 
 - [README](README.md)
 - [Agents working on this repo](AGENTS.md)
-- [Skill](skills/authvora/SKILL.md) — storage and the feature registry exist; not ready to integrate auth
+- [Skill](skills/authvora/SKILL.md) — password signup and login; do not hand-roll sessions
+- [Host integration](docs/agents/host-integration.md) — mount core auth
 - [Limitations](docs/limitations.md) — non-goals and residual security risks
-- [Planned features](docs/features.md) — feature ids, not tested
+- [Features](docs/features.md) — `core` is tested; other ids are not
 - [Storage and migrations](docs/guides/storage-and-migrations.md)
 - [Doctor](docs/agents/doctor.md)
-- [Security stub](docs/agents/security.md) — points at [ADR 0021](adr/0021-threat-model.md)
+- [Security](docs/agents/security.md) — [ADR 0021](adr/0021-threat-model.md)
+- [SDK API](docs/reference/sdk-api.md)
+- [REST API](docs/reference/rest-api.md)
+- [Errors](docs/reference/errors.md)
+- [Events](docs/reference/events.md)
 - [Coexistence with Payvora](docs/agents/coexistence-payvora.md)
 - [Coexistence with Filevora](docs/agents/coexistence-filevora.md)
 - [Changelog](CHANGELOG.md)
@@ -28,7 +33,7 @@ Decisions below are accepted. Code that contradicts them needs a new ADR.
 - [0005 OAuth identity](adr/0005-oauth-identity.md) — unique provider and subject; Google, Facebook, GitHub, Apple
 - [0006 Feature selection](adr/0006-feature-selection.md) — registry owns tables, routes, and env; do not migrate on import; signup mode and terms gate
 - [0007 Host hooks](adr/0007-host-hooks.md) — `sendMail`, `enrichSession`, `canInviteMembers`, `beforeMcpAuthorizeContinue`, `onEvent`
-- [0008 Agent surface](adr/0008-agent-surface.md) — `tested` requires tests, docs, and a recipe
+- [0008 Agent surface](adr/0008-agent-surface.md) — `tested` requires tests, docs, and a recipe. `core` meets that bar for password sessions
 - [0009 No UI, no hosted control plane](adr/0009-no-ui-no-hosted-control-plane.md)
 - [0010 Stability and semver](adr/0010-stability-semver.md)
 - [0011 Login abuse](adr/0011-login-abuse.md) — database counters; Redis is not required

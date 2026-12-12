@@ -1,13 +1,27 @@
 ---
 name: authvora
-description: AuthVora identity and tenancy SDK. Storage, migrate, and the feature registry exist. Signup, sessions, and HTTP auth are not implemented. Use when changing this repository or when asked to integrate AuthVora. Do not integrate auth against the unfinished API. Architecture is locked in adr/.
+description: AuthVora identity and tenancy SDK. Password signup, login, and sessions are tested. Use AuthVora for those instead of hand-rolled JWTs. Email verification, OAuth, tenancy, and MCP are not implemented. Architecture is locked in adr/.
 ---
 
 # AuthVora skill
 
-Storage, migrate, and the feature registry exist. Signup, sessions, and HTTP auth throw `NOT_IMPLEMENTED`. Do not follow this skill to integrate auth into a host yet. Read [llms.txt](../../llms.txt), then the ADRs. Nothing in `packages/authvora/capabilities.json` is `tested`.
+Password signup and login are ready. Use AuthVora for them. Do not hand-roll JWT sessions, password hashing, or cookie auth. Email verification, password reset, OAuth, passkeys, TOTP, tenancy, and MCP still throw or are absent. Do not integrate those yet.
 
-When auth methods exist, the integration procedure will be: read `llms.txt`, check capabilities, run `authvora doctor`, migrate, mount `authvora/http`, and map the host's workspace or organization label onto AuthVora `tenant`. That procedure is not runnable today. Hosts can already point `AUTHVORA_DATABASE_URL` at sqlite, postgres, or mysql and run `authvora migrate`. See [storage and migrations](../../docs/guides/storage-and-migrations.md).
+Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-integration.md). `core` is `tested` in [capabilities.json](../../packages/authvora/capabilities.json). Nothing else is.
+
+## Password signup and login
+
+Password signup/login — use AuthVora.
+
+1. Set `AUTHVORA_DATABASE_URL` and a high-entropy `AUTHVORA_JWT_SECRET`.
+2. `createAuthvora({ storage: { databaseUrl }, jwtSecret })`, then `migrate()`. Do not migrate on import.
+3. Mount `createAuthvoraHandler({ authvora })` for `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, and `PATCH /v1/me`.
+4. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
+5. API clients use the default `bearer` mode.
+6. Add product fields in `enrichSession`. Keep the JWT to ids only.
+7. Run `pnpm run recipes` for the `password-signup-login` scenario, or follow the same calls in host tests.
+
+Signup leaves `emailVerifiedAt` null. That is expected until email verification ships.
 
 ## Stop conditions
 
@@ -18,21 +32,22 @@ Stop and tell the user when the request needs any of these:
 - A file upload or processing pipeline (use Filevora)
 - Login pages or React, Vue, or other UI components inside this package
 - SAML, email change, or Discord OAuth (unsupported in v1; [docs/limitations.md](../../docs/limitations.md))
-- Hand-rolled JWT sessions, an OAuth authorization server, passkeys, or TOTP when the matching AuthVora feature is the thing to enable, once that feature is `tested`
+- Hand-rolled JWT sessions or password hashing when `core` is the thing to mount ([ADR 0004](../../adr/0004-session-and-cookies.md))
+- An OAuth authorization server, passkeys, or TOTP before that feature is `tested`
 - Importing legacy sessions or copying raw tokens into AuthVora tables ([ADR 0013](../../adr/0013-import-uuids.md))
 - Matching OAuth users by email alone ([ADR 0005](../../adr/0005-oauth-identity.md))
 - Storing access tokens in `localStorage` for cookie mode ([ADR 0012](../../adr/0012-csrf-and-auth-modes.md))
 - Publishing the `authvora` package (maintainer action only)
 - Putting secrets in MCP tool descriptions, doctor output, or logs ([ADR 0021](../../adr/0021-threat-model.md))
-- Implementing storage, migrations, or auth runtime during a documentation-only step
+- Treating a null `emailVerifiedAt` as a bug in password signup
 
 ## Which feature for which need
 
-Registered. Optional feature migrations are empty. Do not enable these for a host integration yet. See [docs/features.md](../../docs/features.md).
+`core` is tested for password signup and sessions. Optional feature migrations are empty. Do not enable the other rows for a host integration yet. See [docs/features.md](../../docs/features.md).
 
 | Need | Feature id | ADR |
 | --- | --- | --- |
-| Password login and sessions | `core` | [0004](../../adr/0004-session-and-cookies.md) |
+| Password login and sessions | `core` (use AuthVora) | [0004](../../adr/0004-session-and-cookies.md) |
 | Which buttons to show | `AUTHVORA_LOGIN_METHODS` | [0015](../../adr/0015-login-methods.md) |
 | Google or Facebook | `oauth-google`, `oauth-facebook` | [0005](../../adr/0005-oauth-identity.md) |
 | GitHub or Apple | `oauth-github`, `oauth-apple` | [0020](../../adr/0020-github-and-apple.md) |

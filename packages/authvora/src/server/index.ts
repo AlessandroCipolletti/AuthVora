@@ -2,8 +2,24 @@ export { Authvora, createAuthvora } from './authvora.js'
 export type { MigrateResult } from './authvora.js'
 export type { DoctorReport } from './doctor.js'
 export type { FeatureMigrationReport } from '../storage/migrations.js'
-export type { AuthvoraConfigInput, AuthvoraMode } from '../config.js'
+export type { AuthMode, AuthvoraConfigInput, AuthvoraMode, CookieSameSite, SignupMode } from '../config.js'
 export type { FeatureId } from '../features/registry.js'
 export type { FeatureListReport } from '../features/list.js'
-export { AuthvoraError, NOT_IMPLEMENTED, isAuthvoraError, redactMessage } from '../errors.js'
+export type { SessionTransport } from './authvora.js'
+export type {
+  AuthvoraEvent,
+  AuthvoraHooks,
+  AuthvoraUser,
+  ChangePasswordInput,
+  CreateSessionInput,
+  IssuedSession,
+  LoginInput,
+  RequestContext,
+  SessionResult,
+  SessionSummary,
+  SignupInput,
+  UpdateProfileInput,
+  VerifiedAccess,
+} from '../identity/types.js'
+export { AuthvoraError, NOT_IMPLEMENTED, httpStatusForCode, isAuthvoraError, redactMessage } from '../errors.js'
 export { redactConfig } from '../config.js'

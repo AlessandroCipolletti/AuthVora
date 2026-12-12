@@ -29,10 +29,10 @@ test('createAuthvora requires a database URL', () => {
   )
 })
 
-test('http and mcp placeholders throw NOT_IMPLEMENTED', () => {
+test('handler requires an AuthVora instance and mcp stays unimplemented', () => {
   assert.throws(
     () => createAuthvoraHandler(),
-    (error) => error instanceof Error && 'code' in error && error.code === 'NOT_IMPLEMENTED',
+    (error) => error instanceof Error && 'code' in error && error.code === 'INVALID_CONFIG',
   )
   assert.throws(
     () => createMcpServer(),
@@ -43,7 +43,7 @@ test('http and mcp placeholders throw NOT_IMPLEMENTED', () => {
 test('manifest and testing placeholders', () => {
   const manifest = readManifest()
   assert.equal(manifest.version, 1)
-  assert.deepEqual(manifest.features, [])
+  assert.ok(Array.isArray(manifest.features))
   assert.deepEqual(createTestContext(), { ready: false })
 })
 

@@ -1,6 +1,6 @@
 # Limitations
 
-Nothing in [packages/authvora/capabilities.json](../packages/authvora/capabilities.json) is `tested`. Storage and `authvora migrate` exist. Signup, sessions, and HTTP auth do not. The lists below are product limits, not a backlog to implement inside v1.
+`core` password signup, login, and sessions are `tested`. Storage and `authvora migrate` exist. Email verification, password reset, OAuth, passkeys, TOTP, tenancy, login-abuse counters, and MCP do not. The lists below are product limits, not a backlog to implement inside v1.
 
 Decisions: [ADR 0009](../adr/0009-no-ui-no-hosted-control-plane.md), [ADR 0002](../adr/0002-scope-split.md), [ADR 0021](../adr/0021-threat-model.md).
 

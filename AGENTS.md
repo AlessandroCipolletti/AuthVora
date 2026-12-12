@@ -2,7 +2,7 @@
 
 AuthVora is the public identity and tenancy SDK. Do not add a hosted control plane, AuthVora accounts, or a required cloud.
 
-This file is for changing the SDK. Host integration docs are not written yet. Start at [llms.txt](llms.txt).
+This file is for changing the SDK. An agent integrating password auth starts at [llms.txt](llms.txt) and [docs/agents/host-integration.md](docs/agents/host-integration.md).
 
 ## Commands
 
@@ -16,13 +16,13 @@ node packages/authvora/bin/authvora.js --help
 
 `pnpm run ci` typechecks, runs ESLint, runs the package tests, and checks branding. GitHub Actions runs the same command on every push and pull request to `main` or `master`.
 
-`pnpm run recipes` is a stub. Optional database drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
+`pnpm run recipes` runs the `password-signup-login` scenario on in-memory SQLite. Optional database drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
 
 ## Layout
 
 - `packages/authvora` is the only package. Public imports are `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, and `authvora/mcp`.
-- `createAuthvora({ storage: { databaseUrl }, features, autoMigrate: false })` opens the database and returns `migrate`, `doctor`, and `features`. User and session methods throw `NOT_IMPLEMENTED`. `createAuthvoraHandler` and `createMcpServer` still throw `NOT_IMPLEMENTED`. Do not migrate on import. `autoMigrate` defaults to false.
-- `packages/authvora/capabilities.json` is `{ "version": 1, "features": [] }`. Do not claim a feature tested until a test covers it. The registry existing is not a `tested` claim.
+- `createAuthvora({ storage: { databaseUrl }, features, autoMigrate: false })` opens the database and returns `migrate`, `doctor`, `features`, `users`, and `sessions`. `createAuthvoraHandler` mounts signup, login, logout, refresh, verify, and `PATCH /v1/me`. `createMcpServer` still throws `NOT_IMPLEMENTED`. Do not migrate on import. `autoMigrate` defaults to false.
+- `packages/authvora/capabilities.json` marks `core` `tested` because `packages/authvora/test/identity.test.js` is allowlisted. Do not mark another feature `tested` without that allowlist, docs, and a recipe. `docs/agents/capabilities.json` must stay identical.
 - Architecture choices are accepted in `adr/` (0000–0021). The index is [llms.txt](llms.txt). Change a decision with a new ADR. Do not silently edit an accepted decision.
 
 ## Safety
@@ -32,4 +32,4 @@ node packages/authvora/bin/authvora.js --help
 
 ## Milestones
 
-Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). Storage, migrate, and the feature registry are in place. Signup, sessions, tenancy behavior, and optional-feature SQL are not implemented.
+Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). Storage, migrate, the feature registry, and password sessions are in place. Tenancy behavior and optional-feature SQL are not implemented.

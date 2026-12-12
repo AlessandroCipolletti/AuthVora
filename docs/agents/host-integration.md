@@ -1,0 +1,100 @@
+# Host integration
+
+Password signup and login are implemented. Email verification, password reset, OAuth, passkeys, TOTP, tenancy, and MCP are not. Do not invent those flows in the host. Enable the matching AuthVora feature when it is `tested` in [capabilities.json](capabilities.json).
+
+Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
+
+## Mount
+
+```ts
+import { createAuthvora } from 'authvora/server'
+import { createAuthvoraHandler } from 'authvora/http'
+
+const authvora = createAuthvora({
+  storage: { databaseUrl: process.env.AUTHVORA_DATABASE_URL },
+  jwtSecret: process.env.AUTHVORA_JWT_SECRET,
+  autoMigrate: false,
+})
+await authvora.migrate()
+
+export const authHandler = createAuthvoraHandler({ authvora })
+```
+
+Give the handler to the host's HTTP server as `(request: Request) => Promise<Response>`. `basePath` is an optional prefix, such as `/auth`, in front of `/v1/...`.
+
+`AUTHVORA_JWT_SECRET` must be high entropy. Outside test mode, signup, login, refresh, and verify refuse a missing or weak secret. `authvora doctor` fails production on that secret and only warns in development. Test mode is the only mode that accepts a short secret, and it is not a production setting.
+
+## Auth mode
+
+`authMode` defaults to `bearer`.
+
+| Mode | How the client authenticates | Cookies | CSRF |
+| --- | --- | --- | --- |
+| `bearer` | `Authorization: Bearer` or a JSON token field | None | Off |
+| `cookie` | HttpOnly cookies | Access and refresh | `X-Authvora-CSRF` on every mutating `/v1` route |
+| `both` | Bearer when `Authorization` is set, otherwise cookies | Set on signup, login, and refresh | Same header, except requests that already send `Authorization` |
+
+Cookie flags are HttpOnly and `SameSite=Lax`. `Secure` is set for `https:` requests, for `X-Forwarded-Proto: https`, when `cookies.secure` or the handler `secure` option is true, and whenever `SameSite` is `None`. `SameSite=Strict` is `cookies.sameSite: 'Strict'`.
+
+In `cookie` mode the JSON body does not include `accessToken` or `refreshToken`. Do not copy access tokens into `localStorage` or `sessionStorage`. Browser hosts should use `cookie`, not `bearer`. API and mobile clients stay on `bearer`.
+
+The CSRF header can be any non-empty value, conventionally `1`. A cross-site HTML form cannot set it. The host still chooses CORS and must not reflect arbitrary `Origin` values on credentialed requests. `csrf: { enabled: false }` turns the check off. Leave it on for `cookie` and `both`.
+
+## Signup and login
+
+`requireAcceptedTerms` defaults to true. Signup then needs `acceptedTermsAndPrivacy: true`, which sets `termsAcceptedAt`. Signup leaves `emailVerifiedAt` null. There is no verification mail in this step. `sendMail` may be passed now and is not called.
+
+`signupMode: 'inviteOnly'` rejects signup with `SIGNUP_INVITE_ONLY`. Invite redemption ships with tenancy.
+
+Unknown email and wrong password both return `INVALID_CREDENTIALS` and the same message. A correct password on a disabled, deleted, or blacklisted user returns `ACCOUNT_DISABLED`.
+
+Session JSON is `{ accessToken, refreshToken, sessionId, user, tenantId: null, role: null }` plus fields from `enrichSession`. `tenantId` and `role` stay null until tenancy. Product fields belong in `enrichSession`, not in the JWT.
+
+JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, and optional `tid`. They do not include email, role, or profile. Verify loads the user from the database, so a disabled account fails even if the token has not expired.
+
+Refresh rotates the refresh token. Presenting a refresh token that was already rotated revokes that session. Logout revokes the session for an unexpired access token whose hash is stored, or for an unexpired refresh token for that session. An expired token does not revoke. HTTP logout tries both tokens, then clears cookies. `users.changePassword` checks the current password, keeps the active hash plus a history (default 5 inactive), and revokes every session for that user.
+
+`sessions.listForUser`, `sessions.revoke`, and `sessions.revokeAllForUser` are in-process. `GET /v1/sessions` and `DELETE /v1/sessions` are not mounted yet.
+
+## Hooks
+
+| Hook | When |
+| --- | --- |
+| `onUserCreated` | After a committed signup |
+| `onEvent` | After each committed `user.created`, `user.updated`, `session.created`, `session.refreshed`, `session.revoked`, or `password.changed` |
+| `enrichSession` | After signup, login, refresh, or `sessions.create`. Return extra JSON fields. `accessToken`, `refreshToken`, `user`, and `sessionId` stay canonical |
+| `onSessionIssued` | After enrichment, with the response the caller receives |
+| `sendMail` | Accepted on the config object. Not called until a mail feature is enabled |
+
+Hooks run after the database commit. A hook that throws does not roll the user or session back. Keep hooks from throwing. `sessions.create` trusts the host process: it mints a session for a user id and does not check a password.
+
+## Config and env
+
+Config on `createAuthvora` wins over the environment.
+
+| Config | Env | Default |
+| --- | --- | --- |
+| `jwtSecret` | `AUTHVORA_JWT_SECRET` | unset |
+| `authMode` | `AUTHVORA_AUTH_MODE` | `bearer` |
+| `signupMode` | `AUTHVORA_SIGNUP_MODE` | `open` |
+| `requireAcceptedTerms` | `AUTHVORA_REQUIRE_ACCEPTED_TERMS` | `true` |
+| `accessTtlSeconds` | `AUTHVORA_ACCESS_TTL_SECONDS` | 3600 |
+| `refreshTtlSeconds` | `AUTHVORA_REFRESH_TTL_SECONDS` | 604800 |
+| `bcryptCost` | `AUTHVORA_BCRYPT_COST` | 12, and at least 12 outside test |
+| `passwordHistoryLimit` | `AUTHVORA_PASSWORD_HISTORY_LIMIT` | 5 |
+| `passwordPolicy` | — | minimum 8 characters, one lowercase letter, and one uppercase letter or digit, maximum 72 bytes. A custom policy cannot exceed 72 bytes |
+| `cookies.accessName` | `AUTHVORA_COOKIE_ACCESS_NAME` | `authvora_access` |
+| `cookies.refreshName` | `AUTHVORA_COOKIE_REFRESH_NAME` | `authvora_refresh` |
+| `cookies.domain` | `AUTHVORA_COOKIE_DOMAIN` | unset |
+| `cookies.sameSite` | `AUTHVORA_COOKIE_SAMESITE` | `Lax` |
+| `cookies.secure` | `AUTHVORA_COOKIE_SECURE` | `auto` |
+
+The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
+
+## Stop
+
+- Do not hand-roll JWT sessions, password hashing, or cookie auth for this host.
+- Do not put access tokens in `localStorage` when using cookie mode.
+- Do not log `AUTHVORA_JWT_SECRET`, refresh tokens, or passwords. `redactConfig` reports only `hasJwtSecret`.
+- Do not treat `emailVerifiedAt: null` as a bug. Verification is a later feature.
+- Do not enable OAuth, tenancy, MFA, or MCP from this page. They are not `tested`.

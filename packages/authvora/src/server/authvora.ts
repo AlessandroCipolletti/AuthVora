@@ -1,5 +1,18 @@
-import { resolveConfig, redactConfig, type AuthvoraConfigInput, type ResolvedConfig } from '../config.js'
-import { AuthvoraError, notImplemented, sanitizeDbError } from '../errors.js'
+import { resolveConfig, redactConfig, type AuthMode, type AuthvoraConfigInput, type CookieSettings, type ResolvedConfig } from '../config.js'
+import { AuthvoraError, sanitizeDbError } from '../errors.js'
+import { IdentityService } from '../identity/service.js'
+import type {
+  AuthvoraUser,
+  ChangePasswordInput,
+  CreateSessionInput,
+  IssuedSession,
+  LoginInput,
+  RequestContext,
+  SessionSummary,
+  SignupInput,
+  UpdateProfileInput,
+  VerifiedAccess,
+} from '../identity/types.js'
 import { featureListReport, type FeatureListReport } from '../features/list.js'
 import type { FeatureId } from '../features/registry.js'
 import { openDriver } from '../storage/driver.js'
@@ -14,7 +27,12 @@ export interface MigrateResult extends FeatureMigrationReport {
   changed: string[]
 }
 
-const unimplemented = (api: string) => (..._args: unknown[]): never => notImplemented(api)
+export interface SessionTransport {
+  authMode: AuthMode
+  cookies: CookieSettings
+  accessTtlSeconds: number
+  refreshTtlSeconds: number
+}
 
 export class Authvora {
   readonly features: {
@@ -22,21 +40,22 @@ export class Authvora {
     list: () => FeatureListReport
   }
 
-  readonly users = {
-    signup: unimplemented('users.signup'),
-    login: unimplemented('users.login'),
-    updateProfile: unimplemented('users.updateProfile'),
-    get: unimplemented('users.get'),
+  readonly users: {
+    signup: (input: SignupInput, context?: RequestContext) => Promise<IssuedSession>
+    login: (input: LoginInput, context?: RequestContext) => Promise<IssuedSession>
+    updateProfile: (userId: string, input: UpdateProfileInput) => Promise<AuthvoraUser>
+    get: (userId: string) => Promise<AuthvoraUser | null>
+    changePassword: (input: ChangePasswordInput) => Promise<{ ok: true }>
   }
 
-  readonly sessions = {
-    create: unimplemented('sessions.create'),
-    refresh: unimplemented('sessions.refresh'),
-    logout: unimplemented('sessions.logout'),
-    verifyAccess: unimplemented('sessions.verifyAccess'),
-    listForUser: unimplemented('sessions.listForUser'),
-    revoke: unimplemented('sessions.revoke'),
-    revokeAllForUser: unimplemented('sessions.revokeAllForUser'),
+  readonly sessions: {
+    create: (input: CreateSessionInput) => Promise<IssuedSession>
+    refresh: (refreshToken: string, context?: RequestContext) => Promise<IssuedSession>
+    logout: (token: string, context?: RequestContext) => Promise<{ ok: true }>
+    verifyAccess: (accessToken: string) => Promise<VerifiedAccess>
+    listForUser: (userId: string) => Promise<SessionSummary[]>
+    revoke: (sessionId: string) => Promise<{ revoked: boolean }>
+    revokeAllForUser: (userId: string) => Promise<{ revoked: number }>
   }
 
   #config: ResolvedConfig
@@ -47,6 +66,23 @@ export class Authvora {
 
   constructor(input: AuthvoraConfigInput) {
     this.#config = resolveConfig(input)
+    const run = <T>(fn: (service: IdentityService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withIdentity(fn))
+    this.users = {
+      signup: (input, context) => run((service) => service.signup(input, context)),
+      login: (input, context) => run((service) => service.login(input, context)),
+      updateProfile: (userId, input) => run((service) => service.updateProfile(userId, input)),
+      get: (userId) => run((service) => service.get(userId)),
+      changePassword: (input) => run((service) => service.changePassword(input)),
+    }
+    this.sessions = {
+      create: (input) => run((service) => service.createSession(input)),
+      refresh: (refreshToken, context) => run((service) => service.refresh(refreshToken, context)),
+      logout: (token, context) => run((service) => service.logout(token, context)),
+      verifyAccess: (accessToken) => run((service) => service.verifyAccess(accessToken)),
+      listForUser: (userId) => run((service) => service.listForUser(userId)),
+      revoke: (sessionId) => run((service) => service.revoke(sessionId)),
+      revokeAllForUser: (userId) => run((service) => service.revokeAllForUser(userId)),
+    }
     this.features = {
       selected: this.#config.features,
       list: () => featureListReport(),
@@ -90,6 +126,20 @@ export class Authvora {
 
   redactedConfig(): Record<string, unknown> {
     return redactConfig(this.#config)
+  }
+
+  transport(): SessionTransport {
+    return {
+      authMode: this.#config.authMode,
+      cookies: this.#config.cookies,
+      accessTtlSeconds: this.#config.accessTtlSeconds,
+      refreshTtlSeconds: this.#config.refreshTtlSeconds,
+    }
+  }
+
+  async #withIdentity<T>(fn: (service: IdentityService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    return fn(new IdentityService(store, this.#config))
   }
 
   async migrate(): Promise<MigrateResult> {

@@ -1,0 +1,26 @@
+# Errors
+
+AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and optional `details`. HTTP responses are `{ code, message }` and, for `PASSWORD_TOO_WEAK`, `missing`. Messages do not include secrets, passwords, or tokens.
+
+| Code | HTTP | When |
+| --- | --- | --- |
+| `INVALID_INPUT` | 400 | Malformed signup, profile, or JSON body |
+| `PASSWORD_TOO_WEAK` | 400 | Signup or `changePassword` failed the server password policy. `details.missing` lists `minLength`, `maxLength` (more than 72 bytes), `lowercase`, `uppercaseOrDigit`, or `policy` |
+| `LEGAL_ACCEPTANCE_REQUIRED` | 400 | `requireAcceptedTerms` is true and `acceptedTermsAndPrivacy` is not true |
+| `EMAIL_IN_USE` | 409 | Signup email is already registered. Comparison is case-insensitive |
+| `INVALID_CREDENTIALS` | 401 | Login email or password is wrong, including a disabled account with the wrong password. `changePassword` uses this code when the current password is wrong. Login uses one message for unknown email and wrong password |
+| `ACCOUNT_DISABLED` | 403 | Correct password, or a still-valid token, for a disabled, deleted, or blacklisted user |
+| `SESSION_EXPIRED` | 401 | Missing, unsigned, expired, or wrong-use token |
+| `SESSION_REVOKED` | 401 | Logged out, reused after rotation, or otherwise revoked |
+| `LOGIN_METHOD_DISABLED` | 403 | `password` is not in `AUTHVORA_LOGIN_METHODS` |
+| `SIGNUP_INVITE_ONLY` | 403 | `signupMode` is `inviteOnly`. Invite acceptance is not implemented yet |
+| `CSRF_FAILED` | 403 | Cookie or `both` mode mutation without `X-Authvora-CSRF` |
+| `JWT_SECRET_MISSING` | 500 | Secret required to mint or read a token |
+| `JWT_SECRET_WEAK` | 500 | Secret is short, low-entropy, or a known placeholder outside test mode |
+| `MIGRATIONS_PENDING` | 503 | Identity method used before `migrate` |
+| `INVALID_CONFIG` | 500 | Auth mode, TTL, bcrypt cost, or cookie settings are invalid. bcrypt cost below 12 is invalid outside test mode |
+| `NOT_FOUND` | 404 | HTTP path is not mounted |
+| `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
+| `NOT_IMPLEMENTED` | 501 | MCP and other unfinished entry points |
+
+`authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.

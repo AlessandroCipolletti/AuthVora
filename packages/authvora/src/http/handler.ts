@@ -1,0 +1,259 @@
+import { AuthvoraError, isAuthvoraError } from '../errors.js'
+import { readCookie, serializeCookie, type CookieAttributes } from '../identity/cookies.js'
+import type { IssuedSession, RequestContext, UpdateProfileInput } from '../identity/types.js'
+import { Authvora, type SessionTransport } from '../server/authvora.js'
+
+export interface AuthvoraHandlerOptions {
+  authvora: Authvora
+  basePath?: string
+  csrf?: { enabled?: boolean }
+  /** Forces the Secure cookie flag. Omit to follow cookie config and the request URL. */
+  secure?: boolean
+}
+
+const ROUTES: Record<string, string> = {
+  '/v1/signup': 'POST',
+  '/v1/login': 'POST',
+  '/v1/logout': 'POST',
+  '/v1/refresh': 'POST',
+  '/v1/verify': 'POST',
+  '/v1/me': 'PATCH',
+}
+
+export function createAuthvoraHandler(options?: AuthvoraHandlerOptions): (request: Request) => Promise<Response> {
+  if (!options?.authvora || !(options.authvora instanceof Authvora)) {
+    throw new AuthvoraError('INVALID_CONFIG', 'createAuthvoraHandler requires an AuthVora instance.')
+  }
+  const authvora = options.authvora
+  const base = (options.basePath ?? '').replace(/\/$/, '')
+  return async (request) => {
+    try {
+      const url = new URL(request.url)
+      const path = base && url.pathname.startsWith(base) ? url.pathname.slice(base.length) || '/' : url.pathname
+      const body = await readBody(request)
+      return await route(options, authvora, request, path, body)
+    } catch (error) {
+      return errorResponse(error)
+    }
+  }
+}
+
+async function route(
+  options: AuthvoraHandlerOptions,
+  authvora: Authvora,
+  request: Request,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  const expected = ROUTES[path]
+  if (!expected) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+  if (request.method.toUpperCase() !== expected) return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  const transport = authvora.transport()
+  assertCsrf(request, options, transport)
+  const context = requestContext(request)
+  if (path === '/v1/signup') {
+    const data = record(body)
+    const session = await authvora.users.signup(
+      {
+        email: data.email as string,
+        password: data.password as string,
+        firstName: data.firstName as string | null | undefined,
+        lastName: data.lastName as string | null | undefined,
+        preferredLanguage: data.preferredLanguage as string | null | undefined,
+        acceptedTermsAndPrivacy: data.acceptedTermsAndPrivacy === true,
+      },
+      context,
+    )
+    const shaped = presentSession(session, request, options, transport)
+    return json(shaped.body, 201, shaped.cookies)
+  }
+  if (path === '/v1/login') {
+    const data = record(body)
+    const session = await authvora.users.login({ email: data.email as string, password: data.password as string }, context)
+    const shaped = presentSession(session, request, options, transport)
+    return json(shaped.body, 200, shaped.cookies)
+  }
+  if (path === '/v1/refresh') {
+    const token = refreshToken(request, body, transport)
+    if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+    const session = await authvora.sessions.refresh(token, context)
+    const shaped = presentSession(session, request, options, transport)
+    return json(shaped.body, 200, shaped.cookies)
+  }
+  if (path === '/v1/logout') {
+    const access = accessToken(request, body, transport)
+    const refresh = refreshToken(request, body, transport)
+    if (access) await authvora.sessions.logout(access, context)
+    if (refresh && refresh !== access) await authvora.sessions.logout(refresh, context)
+    return json({ ok: true }, 200, clearCookies(request, options, transport))
+  }
+  if (path === '/v1/verify') {
+    const token = accessToken(request, body, transport)
+    if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+    return json(await authvora.sessions.verifyAccess(token), 200)
+  }
+  const token = accessToken(request, body, transport)
+  if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+  const verified = await authvora.sessions.verifyAccess(token)
+  const user = await authvora.users.updateProfile(verified.user.id, record(body) as UpdateProfileInput)
+  return json({ user }, 200)
+}
+
+function presentSession(
+  session: IssuedSession,
+  request: Request,
+  options: AuthvoraHandlerOptions,
+  transport: SessionTransport,
+): { body: Record<string, unknown>; cookies: string[] } {
+  const cookies = transport.authMode === 'bearer' ? [] : writeCookies(session, request, options, transport)
+  if (transport.authMode !== 'cookie') return { body: { ...session }, cookies }
+  const body: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(session)) {
+    if (key === 'accessToken' || key === 'refreshToken') continue
+    body[key] = value
+  }
+  return { body, cookies }
+}
+
+function writeCookies(session: IssuedSession, request: Request, options: AuthvoraHandlerOptions, transport: SessionTransport): string[] {
+  const secure = secureNow(request, options, transport)
+  const base = cookieBase(transport, secure)
+  return [
+    serializeCookie(transport.cookies.accessName, session.accessToken, { ...base, maxAge: transport.accessTtlSeconds }),
+    serializeCookie(transport.cookies.refreshName, session.refreshToken, { ...base, maxAge: transport.refreshTtlSeconds }),
+  ]
+}
+
+function clearCookies(request: Request, options: AuthvoraHandlerOptions, transport: SessionTransport): string[] {
+  if (transport.authMode === 'bearer') return []
+  const base = cookieBase(transport, secureNow(request, options, transport))
+  return [transport.cookies.accessName, transport.cookies.refreshName].map((name) => serializeCookie(name, '', { ...base, maxAge: 0 }))
+}
+
+function cookieBase(transport: SessionTransport, secure: boolean): CookieAttributes {
+  return {
+    maxAge: 0,
+    httpOnly: true,
+    secure,
+    sameSite: transport.cookies.sameSite,
+    domain: transport.cookies.domain,
+  }
+}
+
+function secureNow(request: Request, options: AuthvoraHandlerOptions, transport: SessionTransport): boolean {
+  if (transport.cookies.sameSite === 'None') return true
+  if (typeof options.secure === 'boolean') return options.secure
+  if (typeof transport.cookies.secure === 'boolean') return transport.cookies.secure
+  if (new URL(request.url).protocol === 'https:') return true
+  return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https'
+}
+
+function assertCsrf(request: Request, options: AuthvoraHandlerOptions, transport: SessionTransport): void {
+  const enabled = typeof options.csrf?.enabled === 'boolean' ? options.csrf.enabled : transport.authMode !== 'bearer'
+  if (!enabled) return
+  if (transport.authMode === 'both' && bearer(request)) return
+  const value = request.headers.get('x-authvora-csrf')
+  if (!value || value.trim() === '' || value.length > 200) throw new AuthvoraError('CSRF_FAILED', 'CSRF check failed.')
+}
+
+function bearer(request: Request): string {
+  const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')
+  return match?.[1] ?? ''
+}
+
+function accessToken(request: Request, body: unknown, transport: SessionTransport): string {
+  if (transport.authMode !== 'cookie') {
+    const fromHeader = bearer(request)
+    if (fromHeader) return fromHeader
+    const fromBody = field(body, 'accessToken')
+    if (fromBody) return fromBody
+  }
+  if (transport.authMode === 'bearer') return ''
+  return readCookie(request.headers.get('cookie'), transport.cookies.accessName) ?? ''
+}
+
+function refreshToken(request: Request, body: unknown, transport: SessionTransport): string {
+  if (transport.authMode !== 'cookie') {
+    const fromBody = field(body, 'refreshToken')
+    if (fromBody) return fromBody
+  }
+  if (transport.authMode === 'bearer') return ''
+  return readCookie(request.headers.get('cookie'), transport.cookies.refreshName) ?? ''
+}
+
+function field(body: unknown, name: string): string {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return ''
+  const value = (body as Record<string, unknown>)[name]
+  return typeof value === 'string' ? value : ''
+}
+
+function requestContext(request: Request): RequestContext {
+  return {
+    ip: clientIp(request.headers.get('x-forwarded-for')),
+    userAgent: clip(request.headers.get('user-agent'), 512),
+    label: labelOf(request.headers.get('x-authvora-session-label')),
+  }
+}
+
+function clientIp(raw: string | null): string | null {
+  if (!raw) return null
+  const first = raw.split(',')[0]?.trim() ?? ''
+  if (!/^[A-Za-z0-9:.-]{1,64}$/.test(first)) return null
+  return first
+}
+
+function clip(value: string | null, max: number): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return trimmed.slice(0, max)
+}
+
+function labelOf(value: string | null): string | null {
+  if (!value) return null
+  let cleaned = ''
+  for (const char of value) {
+    const code = char.charCodeAt(0)
+    if (code < 32 || code === 127) continue
+    cleaned += char
+  }
+  const trimmed = cleaned.trim().slice(0, 80)
+  return trimmed || null
+}
+
+async function readBody(request: Request): Promise<unknown> {
+  if (request.method === 'GET' || request.method === 'HEAD') return undefined
+  const text = await request.text()
+  if (!text.trim()) return {}
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    throw new AuthvoraError('INVALID_INPUT', 'Request body must be JSON.')
+  }
+}
+
+function record(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new AuthvoraError('INVALID_INPUT', 'Request body must be a JSON object.')
+  }
+  return body as Record<string, unknown>
+}
+
+function json(body: unknown, status: number, cookies: string[] = []): Response {
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  for (const cookie of cookies) headers.append('set-cookie', cookie)
+  return new Response(JSON.stringify(body), { status, headers })
+}
+
+function errorResponse(error: unknown): Response {
+  if (isAuthvoraError(error)) {
+    const message = error.code === 'DATABASE_UNREACHABLE' || error.code === 'MIGRATION_FAILED' ? 'Request failed.' : error.message
+    const body: Record<string, unknown> = { code: error.code, message }
+    if (error.code === 'PASSWORD_TOO_WEAK' && Array.isArray(error.details.missing)) body.missing = error.details.missing
+    return json(body, error.httpStatus)
+  }
+  return json({ code: 'DATABASE_UNREACHABLE', message: 'Request failed.' }, 500)
+}

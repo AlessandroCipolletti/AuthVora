@@ -1,0 +1,26 @@
+# REST API
+
+`createAuthvoraHandler` mounts these routes. Other registry routes are not mounted yet.
+
+| Method | Path | Auth | Success |
+| --- | --- | --- | --- |
+| `POST` | `/v1/signup` | Public | 201 session |
+| `POST` | `/v1/login` | Public | 200 session |
+| `POST` | `/v1/logout` | Access or refresh token | 200 `{ ok: true }` |
+| `POST` | `/v1/refresh` | Refresh token | 200 session |
+| `POST` | `/v1/verify` | Access token | 200 `{ user, sessionId, tenantId, role }` |
+| `PATCH` | `/v1/me` | Access token | 200 `{ user }` |
+
+JSON field names are camelCase: `email`, `password`, `acceptedTermsAndPrivacy`, `firstName`, `lastName`, `preferredLanguage`, `accessToken`, `refreshToken`.
+
+Bearer mode reads `Authorization: Bearer` and then a JSON token field. It does not set cookies. Logout sends the access token and the refresh token when both are present. An expired token does not revoke the session.
+
+Cookie mode reads only the cookies named by `cookies.accessName` and `cookies.refreshName` (defaults `authvora_access` and `authvora_refresh`). Responses set those cookies and omit `accessToken` and `refreshToken` from JSON. Logout clears both cookies with `Max-Age=0`.
+
+`both` sets cookies and also returns tokens. A request with `Authorization` is treated as bearer and skips the CSRF header. A request without it follows the cookie rules.
+
+Cookie and `both` mutations require `X-Authvora-CSRF` unless that exception applies. Failure is `CSRF_FAILED`.
+
+Responses send `content-type: application/json` and `cache-control: no-store`. Errors are `{ code, message }`. See [Errors](errors.md).
+
+The handler does not issue CORS headers. The host does.

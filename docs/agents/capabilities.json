@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "core",
+      "status": "tested",
+      "tests": ["identity.test.js"]
+    }
+  ]
+}
