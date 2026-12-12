@@ -1,8 +1,8 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, and Google, Facebook, GitHub, and Apple sign-in are the methods below. Passkeys, TOTP, tenancy, and MCP are not part of this surface yet.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, and email OTP are the methods below. Tenancy and MCP are not part of this surface yet.
 
-`createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport.
+`createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code.
 
 Call `migrate()` before signup. `autoMigrate` defaults to false.
 
@@ -12,11 +12,11 @@ Call `migrate()` before signup. `autoMigrate` defaults to false.
 
 `input`: `email`, `password`, optional `firstName`, `lastName`, `preferredLanguage`, `acceptedTermsAndPrivacy`.
 
-Returns an issued session. `termsAcceptedAt` is set when acceptance is true, including when `requireAcceptedTerms` is false. `emailVerifiedAt` is null unless `email-verification` is enabled and `skipEmailVerification` is true. With the feature on and skip off, signup also sends `email_verification` mail.
+Returns an issued session, or throws `MFA_REQUIRED` when TOTP policy still requires a challenge. `termsAcceptedAt` is set when acceptance is true, including when `requireAcceptedTerms` is false. `emailVerifiedAt` is null unless `email-verification` is enabled and `skipEmailVerification` is true. With the feature on and skip off, signup also sends `email_verification` mail.
 
 ### `users.login(input, context?)`
 
-`input`: `email`, `password`. Email is trimmed and lowercased. Always mints a new session id.
+`input`: `email`, `password`. Email is trimmed and lowercased. Mints a new session id, or throws `MFA_REQUIRED` when TOTP policy still requires a challenge. The `mfaToken` on that error is not an access token.
 
 ### `users.updateProfile(userId, input)`
 
@@ -118,7 +118,21 @@ Consumes the one-time code and returns an issued session. `amr` is `oauth` and t
 
 ### `oauth.unlink(provider, accessToken, context?)`
 
-Returns `{ ok: true }` when another factor remains.
+Returns `{ ok: true }` when another factor remains. A remaining passkey or a usable email OTP login counts.
+
+## `passkeys`
+
+Present on every instance. Ceremonies throw `LOGIN_METHOD_DISABLED` until `passkey` is listed and the relying party is set, and `FEATURE_DISABLED` until `passkeys` is on. See [Passkeys](../agents/passkeys.md).
+
+`registerBegin(accessToken?, input?)` returns creation options. `registerFinish(accessToken?, body, context?)` returns `{ passkey, session? }`. `authenticateBegin(accessToken?, input?)` returns request options. `authenticateFinish(accessToken?, body, context?)` returns a session, or `{ ok: true }` for step-up. `list(accessToken)` returns `{ passkeys }`. `remove(accessToken, id, context?)` returns `{ ok: true }` or `CANNOT_UNLINK_LAST_FACTOR`.
+
+## `totp`
+
+Present on every instance. See [TOTP](../agents/totp.md). `enrollBegin({ accessToken?, mfaToken? })` returns `{ secret, otpauthUri }`. `enrollConfirm({ accessToken?, mfaToken?, code }, context?)` returns `{ recoveryCodes, session? }`. `verify({ mfaToken, code?, recoveryCode? }, context?)` returns a session. `regenerate` and `disable` take an access token and exactly one of `password`, `code`, or `recoveryCode`.
+
+## `emailOtp`
+
+Present on every instance. See [Email OTP](../agents/email-otp.md). `request(email, context?)` returns `{ message }`. `verify({ email, code, acceptedTermsAndPrivacy? }, context?)` returns a session, or throws `MFA_REQUIRED` when TOTP still applies.
 
 ## Issued session
 
@@ -141,4 +155,4 @@ Returns `{ ok: true }` when another factor remains.
 
 From `authvora/http`. Returns `(request: Request) => Promise<Response>`. See [REST API](rest-api.md) and [Host integration](../agents/host-integration.md).
 
-`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret, OAuth client secrets, or the Apple private key.
+`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret, the TOTP pepper, OAuth client secrets, or the Apple private key. It reports `hasTotpPepper`, `webauthnRpId`, `webauthnOrigin`, and `webauthnDerived`.

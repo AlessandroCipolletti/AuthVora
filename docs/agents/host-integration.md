@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, password reset, and Google, Facebook, GitHub, and Apple sign-in are implemented. Passkeys, TOTP, tenancy, and MCP are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md).
+Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, and email OTP are implemented. Tenancy and MCP are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -94,6 +94,12 @@ Config on `createAuthvora` wins over the environment.
 | `passwordReset.ttlSeconds` | — | 3600, when `password-reset` is on |
 | `skipEmailVerification` | `AUTHVORA_SKIP_EMAIL_VERIFICATION` | false. Rejected in production |
 | `logAuthEmailsToConsole` | `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE` | false. Rejected in production. Prints the token |
+| `webauthn.rpId` | `AUTHVORA_WEBAUTHN_RP_ID` | unset. Required when `passkey` is listed |
+| `webauthn.origin` | `AUTHVORA_WEBAUTHN_ORIGIN` | unset. Must agree with the RP id in production |
+| `webauthn.publicBaseUrl` | `AUTHVORA_PUBLIC_BASE_URL` | unset. Derives a missing RP id or origin and warns |
+| `totpPolicy` | `AUTHVORA_TOTP_POLICY` | `optional` when `totp` is on, otherwise `off` |
+| `totpPepper` | `AUTHVORA_TOTP_PEPPER` | unset. Required in production when `totp` is on |
+| `emailOtpAllowSignup` | `AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP` | false |
 
 The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
 
@@ -101,8 +107,9 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 
 - Do not hand-roll JWT sessions, password hashing, or cookie auth for this host.
 - Do not put access tokens in `localStorage` when using cookie mode.
-- Do not log `AUTHVORA_JWT_SECRET`, refresh tokens, or passwords. `redactConfig` reports only `hasJwtSecret`.
+- Do not log `AUTHVORA_JWT_SECRET`, the TOTP pepper, refresh tokens, OTP codes, or passwords. `redactConfig` reports `hasJwtSecret` and `hasTotpPepper`.
 - Do not treat `emailVerifiedAt: null` as a bug when `email-verification` is off. When it is on, null means the address is not confirmed yet.
 - Do not hand-roll email verification or password reset. Both are `tested`.
 - Do not hand-roll Google, Facebook, GitHub, or Apple sign-in. Those features are `tested`.
-- Do not enable passkeys, TOTP, tenancy, or MCP from this page. They are not `tested`.
+- Do not hand-roll passkeys, TOTP, or email OTP. Those features are `tested`.
+- Do not enable tenancy or MCP from this page. They are not `tested`.

@@ -6,6 +6,7 @@ import { IdentityRepository } from '../identity/repository.js'
 import { IdentityService } from '../identity/service.js'
 import type { AuthvoraEvent, AuthvoraUser, IssuedSession, RequestContext } from '../identity/types.js'
 import type { AuthvoraStore } from '../storage/store.js'
+import { primaryFactorCount } from '../factors/count.js'
 import { LOGIN_METHOD_FEATURE } from '../features/registry.js'
 import { assertOAuthLogin, oauthStatus } from './login-methods.js'
 import { createPkce, randomSecret } from './pkce.js'
@@ -30,7 +31,7 @@ export class OAuthService {
   private readonly users: IdentityRepository
 
   constructor(
-    store: AuthvoraStore,
+    private readonly store: AuthvoraStore,
     private readonly config: ResolvedConfig,
     private readonly identity: IdentityService,
   ) {
@@ -182,13 +183,9 @@ export class OAuthService {
     }
     if (taken.status === 'reused') throw new AuthvoraError('OAUTH_CODE_REUSED', 'OAuth sign-in code was already used.')
     if (taken.status !== 'ok') throw new AuthvoraError('OAUTH_CODE_INVALID', 'OAuth sign-in could not be completed.')
-    return this.identity.createSession({
-      userId: taken.userId,
-      amr: ['oauth', id],
-      ip: context.ip,
-      userAgent: context.userAgent,
-      label: context.label,
-    })
+    const user = await this.users.findUserById(taken.userId)
+    if (!user) throw new AuthvoraError('OAUTH_CODE_INVALID', 'OAuth sign-in could not be completed.')
+    return this.identity.finishPrimaryAuth(user, ['oauth', id], context)
   }
 
   async unlink(provider: string, accessToken: string, context: RequestContext = {}): Promise<{ ok: true }> {
@@ -204,8 +201,7 @@ export class OAuthService {
       await this.repo.transaction(async () => {
         const providers = await this.repo.listProviders(verified.user.id)
         if (!providers.includes(id)) throw new AuthvoraError('NOT_FOUND', 'OAuth identity was not found.')
-        const password = await this.users.activePasswordHash(verified.user.id)
-        const remaining = providers.filter((item) => item !== id).length + (password ? 1 : 0)
+        const remaining = await primaryFactorCount(this.store, this.config, verified.user.id, { oauthProvider: id })
         if (remaining < 1) throw new AuthvoraError('CANNOT_UNLINK_LAST_FACTOR', 'Cannot remove the last sign-in method.')
         await this.repo.deleteIdentity(verified.user.id, id)
         event = this.#event('oauth.unlinked', verified.user.id, iso, { provider: id })

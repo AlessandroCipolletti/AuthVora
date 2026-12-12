@@ -35,6 +35,21 @@
       "id": "oauth-apple",
       "status": "tested",
       "tests": ["oauth.test.js"]
+    },
+    {
+      "id": "passkeys",
+      "status": "tested",
+      "tests": ["passkeys.test.js"]
+    },
+    {
+      "id": "totp",
+      "status": "tested",
+      "tests": ["totp.test.js"]
+    },
+    {
+      "id": "email-otp",
+      "status": "tested",
+      "tests": ["email-otp.test.js"]
     }
   ]
 }

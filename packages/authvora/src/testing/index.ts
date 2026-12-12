@@ -2,6 +2,9 @@ import type { AuthvoraMail } from '../identity/types.js'
 
 export { createFakeOAuth } from './fake-oauth.js'
 export type { FakeOAuth, FakeOAuthProfile } from './fake-oauth.js'
+export { createFakeWebAuthn } from './fake-webauthn.js'
+export type { FakeCeremonyOverrides, FakeWebAuthn, FakeWebAuthnOptions } from './fake-webauthn.js'
+export { totpCode } from '../totp/crypto.js'
 
 export function createTestContext(): { readonly ready: false } {
   return { ready: false }

@@ -11,7 +11,7 @@ import { createTestContext } from 'authvora/testing'
 import { AUTHVORA_TYPES_VERSION } from 'authvora/types'
 
 for (const key of Object.keys(process.env)) {
-  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP)_/.test(key)) delete process.env[key]
+  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG)_/.test(key)) delete process.env[key]
 }
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')

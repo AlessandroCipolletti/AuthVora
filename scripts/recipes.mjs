@@ -1,6 +1,6 @@
 import { createAuthvoraHandler } from 'authvora/http'
 import { createAuthvora } from 'authvora/server'
-import { createFakeMailer, createFakeOAuth } from 'authvora/testing'
+import { createFakeMailer, createFakeOAuth, createFakeWebAuthn, totpCode } from 'authvora/testing'
 
 const SECRET = 'recipe-jwt-secret-with-enough-entropy-01'
 
@@ -12,6 +12,8 @@ function base(extra) {
     featureEnv: null,
     loginMethods: ['password'],
     oauth: {},
+    webauthn: {},
+    totpPolicy: 'off',
     jwtSecret: SECRET,
     bcryptCost: 4,
     authMode: 'bearer',
@@ -267,12 +269,189 @@ async function fakeGoogleLogin() {
   }
 }
 
+async function passkeyLogin() {
+  const origin = 'https://app.example'
+  const fake = createFakeWebAuthn({ origin })
+  const auth = createAuthvora(
+    base({
+      features: ['passkeys'],
+      loginMethods: ['passkey'],
+      webauthn: { rpId: 'app.example', origin },
+    }),
+  )
+  try {
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const begin = await handler(
+      new Request('http://127.0.0.1/v1/passkeys/register/begin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', acceptedTermsAndPrivacy: true }),
+      }),
+    )
+    if (begin.status !== 200) throw new Error('register-begin')
+    const credential = fake.register(await begin.json())
+    const finish = await handler(
+      new Request('http://127.0.0.1/v1/passkeys/register/finish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(credential),
+      }),
+    )
+    if (finish.status !== 200) throw new Error('register-finish')
+    const session = await finish.json()
+    if (session.user.email !== 'ada@example.com' || !session.accessToken) throw new Error('register-finish')
+    const started = await handler(
+      new Request('http://127.0.0.1/v1/passkeys/authenticate/begin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    )
+    if (started.status !== 200) throw new Error('authenticate-begin')
+    const signed = await handler(
+      new Request('http://127.0.0.1/v1/passkeys/authenticate/finish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(fake.authenticate(await started.json(), { credentialId: credential.id })),
+      }),
+    )
+    if (signed.status !== 200) throw new Error('authenticate-finish')
+    const next = await signed.json()
+    if (next.user.id !== session.user.id) throw new Error('authenticate-finish')
+  } finally {
+    await auth.close()
+  }
+}
+
+async function totpEnrollAndVerify() {
+  const pepper = 'totp-pepper-totp-pepper-totp-pepper-01'
+  const auth = createAuthvora(
+    base({
+      features: ['totp'],
+      loginMethods: ['password'],
+      secondFactors: ['totp'],
+      totpPolicy: 'optional',
+      totpPepper: pepper,
+    }),
+  )
+  try {
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const signup = await handler(
+      new Request('http://127.0.0.1/v1/signup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', password: 'Password1', acceptedTermsAndPrivacy: true }),
+      }),
+    )
+    if (signup.status !== 201) throw new Error('signup')
+    const created = await signup.json()
+    const enroll = await handler(
+      new Request('http://127.0.0.1/v1/mfa/totp/enroll/begin', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${created.accessToken}`, 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    )
+    if (enroll.status !== 200) throw new Error('enroll')
+    const started = await enroll.json()
+    const confirmed = await handler(
+      new Request('http://127.0.0.1/v1/mfa/totp/enroll/confirm', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${created.accessToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ code: totpCode(started.secret, new Date()) }),
+      }),
+    )
+    if (confirmed.status !== 200) throw new Error('confirm')
+    const recovery = await confirmed.json()
+    if (!Array.isArray(recovery.recoveryCodes) || recovery.recoveryCodes.length !== 8) throw new Error('confirm')
+    const login = await handler(
+      new Request('http://127.0.0.1/v1/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', password: 'Password1' }),
+      }),
+    )
+    if (login.status !== 401) throw new Error('mfa')
+    const challenged = await login.json()
+    if (challenged.code !== 'MFA_REQUIRED' || challenged.accessToken) throw new Error('mfa')
+    const verified = await handler(
+      new Request('http://127.0.0.1/v1/mfa/totp/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ mfaToken: challenged.mfaToken, code: totpCode(started.secret, new Date()) }),
+      }),
+    )
+    if (verified.status !== 200) throw new Error('verify')
+    const session = await verified.json()
+    if (!session.accessToken || session.user.id !== created.user.id) throw new Error('verify')
+  } finally {
+    await auth.close()
+  }
+}
+
+async function emailOtpLogin() {
+  const mailer = createFakeMailer()
+  const auth = createAuthvora(
+    base({
+      features: ['email-otp'],
+      loginMethods: ['password', 'email_otp'],
+      hooks: { sendMail: (message) => mailer.sendMail(message) },
+    }),
+  )
+  try {
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const signup = await handler(
+      new Request('http://127.0.0.1/v1/signup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', password: 'Password1', acceptedTermsAndPrivacy: true }),
+      }),
+    )
+    if (signup.status !== 201) throw new Error('signup')
+    const unknown = await handler(
+      new Request('http://127.0.0.1/v1/login/email-otp/request', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'missing@example.com' }),
+      }),
+    )
+    const known = await handler(
+      new Request('http://127.0.0.1/v1/login/email-otp/request', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com' }),
+      }),
+    )
+    if (unknown.status !== 200 || known.status !== 200) throw new Error('request')
+    const hidden = await unknown.json()
+    const sent = await known.json()
+    if (hidden.message !== sent.message || mailer.messages.length !== 1) throw new Error('request')
+    const code = mailer.messages[0].data.token
+    if (!/^\d{6}$/.test(code)) throw new Error('code')
+    const verified = await handler(
+      new Request('http://127.0.0.1/v1/login/email-otp/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', code }),
+      }),
+    )
+    if (verified.status !== 200) throw new Error('verify')
+    const session = await verified.json()
+    if (session.user.email !== 'ada@example.com' || !session.accessToken) throw new Error('verify')
+  } finally {
+    await auth.close()
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
   ['request-reset', requestReset],
   ['login-methods', loginMethods],
   ['fake-google-login', fakeGoogleLogin],
+  ['passkey-login', passkeyLogin],
+  ['totp-enroll-and-verify', totpEnrollAndVerify],
+  ['email-otp-login', emailOtpLogin],
 ]
 
 for (const [name, run] of scenarios) {

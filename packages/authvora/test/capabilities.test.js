@@ -10,6 +10,9 @@ const ALLOWED = {
   'oauth-facebook': ['oauth.test.js'],
   'oauth-github': ['oauth.test.js'],
   'oauth-apple': ['oauth.test.js'],
+  passkeys: ['passkeys.test.js'],
+  totp: ['totp.test.js'],
+  'email-otp': ['email-otp.test.js'],
 }
 
 test('tested capabilities match the allowlist and the agent copy', () => {

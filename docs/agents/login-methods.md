@@ -20,7 +20,7 @@ A listed method whose feature is off throws `LOGIN_METHOD_FEATURE_DISABLED` at `
 }
 ```
 
-`methods` includes `password` when it is listed. It includes an OAuth provider only when that provider is listed, its feature is on, and its credentials are configured. `passkey` and `email_otp` stay out of `methods`. `secondFactors` and `totpPolicy` (`off`, `optional`, or `required`) are reported from config. TOTP itself is not implemented.
+`methods` includes `password` when it is listed. It includes an OAuth provider only when that provider is listed, its feature is on, and its credentials are configured. It includes `passkey` only when that method is listed, `passkeys` is on, and the WebAuthn RP id and origin are set. It includes `email_otp` only when that method is listed, `email-otp` is on, and `sendMail` or the development console flag can deliver mail. `secondFactors` and `totpPolicy` (`off`, `optional`, or `required`) are reported from config. When `totp` is enabled and the policy is unset, the policy is `optional`. See [Passkeys](passkeys.md), [TOTP](totp.md), and [Email OTP](email-otp.md).
 
 `enabled` means listed and the feature is on. `configured` means the client id, secret, and redirect URI are set. Apple also needs team id, key id, and a private key `createPrivateKey` can read.
 

@@ -1,6 +1,7 @@
 import { redactConfig, jwtSecretProblem, type ResolvedConfig } from '../config.js'
 import { sanitizeDbError } from '../errors.js'
 import { CORE_FEATURE } from '../features/registry.js'
+import { factorConfigChecks } from '../factors/checks.js'
 import { oauthConfigChecks } from '../oauth/checks.js'
 import { readMigrationStatus, readTableNames, baselineSql, expectedBaselineVersion } from '../storage/migrations.js'
 import { listCreatedTables } from '../storage/schema.js'
@@ -110,6 +111,7 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
 
   if (config.mode === 'development') checks.push(...developmentMailChecks(config))
   checks.push(...oauthConfigChecks(config))
+  checks.push(...factorConfigChecks(config))
 
   if (config.mode !== 'test') {
     const problem = jwtSecretProblem(config.jwtSecret)

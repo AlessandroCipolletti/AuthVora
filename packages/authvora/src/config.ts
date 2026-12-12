@@ -14,6 +14,7 @@ import {
   type SecondFactor,
 } from './features/registry.js'
 import { assertSupportedDatabaseUrl, isSqliteUrl, type SqliteImplementation } from './storage/driver.js'
+import { cleanOrigin, cleanRpId, registrableDomain, rpIdMatchesOrigin, type WebAuthnSettings } from './webauthn/rp.js'
 
 export type AuthvoraMode = 'test' | 'development' | 'production'
 export type AuthMode = 'bearer' | 'cookie' | 'both'
@@ -80,6 +81,14 @@ export interface AuthvoraConfigInput {
   }
   skipEmailVerification?: boolean
   logAuthEmailsToConsole?: boolean
+  /** When set, replaces WebAuthn environment variables. Omit it to read them. */
+  webauthn?: {
+    rpId?: string
+    origin?: string
+    publicBaseUrl?: string
+  }
+  totpPepper?: string
+  emailOtpAllowSignup?: boolean
 }
 
 export interface ResolvedConfig {
@@ -108,6 +117,9 @@ export interface ResolvedConfig {
   passwordReset: PasswordResetSettings
   skipEmailVerification: boolean
   logAuthEmailsToConsole: boolean
+  webauthn: WebAuthnSettings
+  totpPepper?: string
+  emailOtpAllowSignup: boolean
 }
 
 const WEAK_SECRETS = new Set(['secret', 'password', 'changeme', 'authvora', 'test', 'jwt', 'change-me'])
@@ -204,6 +216,11 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     hasSendMail: Boolean(config.hooks.sendMail),
     skipEmailVerification: config.skipEmailVerification,
     logAuthEmailsToConsole: config.logAuthEmailsToConsole,
+    webauthnRpId: config.webauthn.rpId ?? null,
+    webauthnOrigin: config.webauthn.origin ?? null,
+    webauthnDerived: config.webauthn.derived,
+    hasTotpPepper: Boolean(config.totpPepper),
+    emailOtpAllowSignup: config.emailOtpAllowSignup,
     emailVerificationGraceHours: config.emailVerification.graceHours,
     emailVerificationResendCooldownSeconds: config.emailVerification.resendCooldownSeconds,
     emailVerificationTokenTtlHours: config.emailVerification.tokenTtlHours,
@@ -226,7 +243,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const loginMethods = resolveLoginMethods(input, env)
   const secondFactors = resolveSecondFactors(input, env)
   assertMethodFeatures(loginMethods, secondFactors, features)
-  const totpPolicy = resolveTotpPolicy(input, env)
+  const totpPolicy = resolveTotpPolicy(input, env, features)
   const oauth = resolveOAuthSettings(input.oauth, env)
   const jwtSecret = input.jwtSecret !== undefined ? input.jwtSecret : env.AUTHVORA_JWT_SECRET
   const mode = resolveMode(input, env)
@@ -272,6 +289,9 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE is not allowed in production.')
   }
   const hooks = input.hooks ?? {}
+  const webauthn = resolveWebAuthn(input, env, mode)
+  const totpPepper = cleanSecret(input.totpPepper !== undefined ? input.totpPepper : env.AUTHVORA_TOTP_PEPPER)
+  const emailOtpAllowSignup = resolveBool(input.emailOtpAllowSignup, env.AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP, false, 'AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP')
   const needsVerificationMail = features.includes('email-verification') && !skipEmailVerification && !logAuthEmailsToConsole
   const needsResetMail = features.includes('password-reset') && !logAuthEmailsToConsole
   if ((needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
@@ -303,14 +323,44 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     passwordReset,
     skipEmailVerification,
     logAuthEmailsToConsole,
+    webauthn,
+    totpPepper,
+    emailOtpAllowSignup,
   }
 }
 
-function resolveTotpPolicy(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv): TotpPolicy {
+function resolveTotpPolicy(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv, features: readonly string[]): TotpPolicy {
   const raw = input.totpPolicy !== undefined ? input.totpPolicy : env.AUTHVORA_TOTP_POLICY?.trim()
-  if (raw === undefined || raw === '') return 'off'
+  if (raw === undefined || raw === '') return features.includes('totp') ? 'optional' : 'off'
   if (raw === 'off' || raw === 'optional' || raw === 'required') return raw
   throw new AuthvoraError('INVALID_CONFIG', `Unknown TOTP policy ${raw}.`)
+}
+
+function resolveWebAuthn(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv, mode: AuthvoraMode): WebAuthnSettings {
+  const source = input.webauthn ?? {
+    rpId: env.AUTHVORA_WEBAUTHN_RP_ID,
+    origin: env.AUTHVORA_WEBAUTHN_ORIGIN,
+    publicBaseUrl: env.AUTHVORA_PUBLIC_BASE_URL,
+  }
+  let rpId = cleanRpId(source.rpId)
+  let origin = cleanOrigin(source.origin, 'WebAuthn origin')
+  const publicBaseUrl = cleanOrigin(source.publicBaseUrl, 'Public base URL')
+  let derived = false
+  if ((!rpId || !origin) && publicBaseUrl) {
+    derived = true
+    if (!origin) origin = publicBaseUrl
+    if (!rpId) rpId = registrableDomain(new URL(origin).hostname)
+  }
+  if (rpId && origin && !rpIdMatchesOrigin(rpId, origin) && mode === 'production') {
+    throw new AuthvoraError('INVALID_CONFIG', 'WebAuthn RP ID must be a registrable suffix of the origin host.')
+  }
+  return { rpId, origin, publicBaseUrl, derived }
+}
+
+function cleanSecret(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
 }
 
 function resolveEnum<T extends string>(input: T | undefined, envValue: string | undefined, allowed: readonly T[], fallback: T, label: string): T {

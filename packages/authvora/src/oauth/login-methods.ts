@@ -33,6 +33,8 @@ export function loginMethodsReport(config: ResolvedConfig): LoginMethodsDiscover
     const row = oauth[provider]
     if (row.enabled && row.configured) methods.push(provider)
   }
+  if (passkeyUsable(config)) methods.push('passkey')
+  if (emailOtpUsable(config)) methods.push('email_otp')
   return {
     methods,
     secondFactors: [...config.secondFactors],
@@ -45,6 +47,22 @@ export function oauthStatus(config: ResolvedConfig, provider: string): OAuthProv
   if (!isOAuthProviderId(provider)) throw new AuthvoraError('NOT_FOUND', 'Not found.')
   const row = loginMethodsReport(config).oauth[provider]
   return { provider, enabled: row.enabled, configured: row.configured }
+}
+
+export function webauthnConfigured(config: ResolvedConfig): boolean {
+  return Boolean(config.webauthn.rpId && config.webauthn.origin)
+}
+
+export function mailAdapterConfigured(config: ResolvedConfig): boolean {
+  return typeof config.hooks.sendMail === 'function' || config.logAuthEmailsToConsole
+}
+
+export function passkeyUsable(config: ResolvedConfig): boolean {
+  return config.loginMethods.includes('passkey') && config.features.includes('passkeys') && webauthnConfigured(config)
+}
+
+export function emailOtpUsable(config: ResolvedConfig): boolean {
+  return config.loginMethods.includes('email_otp') && config.features.includes('email-otp') && mailAdapterConfigured(config)
 }
 
 export function assertOAuthLogin(config: ResolvedConfig, provider: OAuthProviderId): void {

@@ -153,3 +153,98 @@ export function coreSchemaSql(dialect: SchemaDialect): string {
 export function oauthSchemaSql(dialect: SchemaDialect): string {
   return dialectSql(OAUTH_SCHEMA_SQL, dialect)
 }
+
+/** WebAuthn credentials and single-use challenges. Challenges are stored as hashes. */
+export const PASSKEYS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_webauthn_credentials (
+  id VARCHAR(128) PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL,
+  credential_id VARCHAR(512) NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  sign_count INTEGER NOT NULL DEFAULT 0,
+  transports TEXT,
+  aaguid VARCHAR(64),
+  nickname VARCHAR(80),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_webauthn_credentials_user ON authvora_webauthn_credentials (user_id);
+CREATE TABLE IF NOT EXISTS authvora_webauthn_challenges (
+  id VARCHAR(128) PRIMARY KEY,
+  challenge_hash VARCHAR(128) NOT NULL UNIQUE,
+  type VARCHAR(32) NOT NULL,
+  user_id VARCHAR(128),
+  email VARCHAR(320),
+  step_up INTEGER NOT NULL DEFAULT 0,
+  accepted_terms INTEGER NOT NULL DEFAULT 0,
+  profile_json TEXT,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_webauthn_challenges_expires ON authvora_webauthn_challenges (expires_at);
+`
+
+/** TOTP ciphertext, hashed recovery codes, and hashed single-use MFA continuation tokens. */
+export const TOTP_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_totp_secrets (
+  id VARCHAR(128) PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL,
+  secret_ciphertext TEXT NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  created_at TEXT NOT NULL,
+  confirmed_at TEXT,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_totp_secrets_user ON authvora_totp_secrets (user_id);
+CREATE TABLE IF NOT EXISTS authvora_totp_recovery_codes (
+  id VARCHAR(128) PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL,
+  code_hash VARCHAR(128) NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_totp_recovery_user ON authvora_totp_recovery_codes (user_id);
+CREATE TABLE IF NOT EXISTS authvora_mfa_tokens (
+  id VARCHAR(128) PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL,
+  token_hash VARCHAR(128) NOT NULL UNIQUE,
+  purpose VARCHAR(16) NOT NULL,
+  amr TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_mfa_tokens_user ON authvora_mfa_tokens (user_id);
+`
+
+/** Email login codes. Only the hash is stored. The code lasts 5 minutes. */
+export const EMAIL_OTP_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_email_login_otps (
+  id VARCHAR(128) PRIMARY KEY,
+  email VARCHAR(320) NOT NULL,
+  code_hash VARCHAR(128) NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  consumed_at TEXT,
+  ip VARCHAR(64),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_email_login_otps_email ON authvora_email_login_otps (email);
+`
+
+export function passkeysSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(PASSKEYS_SCHEMA_SQL, dialect)
+}
+
+export function totpSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(TOTP_SCHEMA_SQL, dialect)
+}
+
+export function emailOtpSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(EMAIL_OTP_SCHEMA_SQL, dialect)
+}

@@ -23,7 +23,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `NOT_FOUND` | 404 | HTTP path is not mounted |
 | `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
 | `NOT_IMPLEMENTED` | 501 | MCP and other unfinished entry points |
-| `FEATURE_DISABLED` | 404 | Email verification or password reset was called while that feature is off |
+| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, or TOTP was called while that feature is off. TOTP enroll also returns this when policy is `off` |
 | `EMAIL_NOT_VERIFIED_LOCKOUT` | 403 | `assertEmailVerificationUnlocked` saw an unverified user past the grace window. Verify itself does not throw this |
 | `RESEND_COOLDOWN` | 429 | Verification mail was sent too recently. `retryAfterSeconds` is on the error and the HTTP body, and HTTP sets `Retry-After` |
 | `INVALID_VERIFICATION_TOKEN` | 400 | Confirm token is missing, unknown, expired, or already used |
@@ -40,6 +40,11 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `OAUTH_TOKEN_INVALID` | 401 | ID token or Facebook token check failed |
 | `OAUTH_DENIED` | 400 | The provider returned an error on the callback |
 | `OAUTH_PROVIDER_UNAVAILABLE` | 502 | The provider request failed. The response does not include the upstream body |
-| `CANNOT_UNLINK_LAST_FACTOR` | 409 | Unlink would remove the only password or OAuth identity |
+| `CANNOT_UNLINK_LAST_FACTOR` | 409 | Unlink or passkey delete would remove the last password, OAuth identity, passkey, or usable email OTP login |
+| `WEBAUTHN_INVALID` | 400 | Passkey ceremony failed, including a wrong origin, RP id, signature, or sign counter |
+| `TOTP_INVALID` | 401 | Authenticator code, recovery code, or `mfaToken` is wrong, expired, or the wrong purpose |
+| `MFA_REQUIRED` | 401 | Primary login succeeded and TOTP still applies. Body includes `mfaToken`, `totpRequired`, and `enrollmentRequired`. The token is not an access token |
+| `EMAIL_OTP_INVALID` | 400 | Email code is wrong, reused, or burned after 5 failures |
+| `EMAIL_OTP_EXPIRED` | 400 | Email code is past its 5-minute lifetime |
 
 `authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.

@@ -55,6 +55,9 @@ async function route(
   if (path === '/v1/login-methods' || path.startsWith('/v1/oauth/')) {
     return oauthHttp(options, authvora, request, path, body)
   }
+  if (path.startsWith('/v1/passkeys') || path.startsWith('/v1/mfa/') || path.startsWith('/v1/login/email-otp')) {
+    return factorHttp(options, authvora, request, path, body)
+  }
   const expected = ROUTES[path]
   if (!expected) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
   if (request.method.toUpperCase() !== expected) return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
@@ -257,6 +260,136 @@ function labelOf(value: string | null): string | null {
   return trimmed || null
 }
 
+async function factorHttp(
+  options: AuthvoraHandlerOptions,
+  authvora: Authvora,
+  request: Request,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  const method = request.method.toUpperCase()
+  const transport = authvora.transport()
+  if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
+  const context = requestContext(request)
+  const token = accessToken(request, body, transport)
+  if (path === '/v1/passkeys') {
+    if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.passkeys.list(token), 200)
+  }
+  if (path === '/v1/mfa/totp' && method !== 'DELETE') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  const passkeyItem = /^\/v1\/passkeys\/([^/]+)$/.exec(path)
+  if (passkeyItem) {
+    if (method !== 'DELETE') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(await authvora.passkeys.remove(token, decodeURIComponent(passkeyItem[1] ?? ''), context), 200)
+  }
+  if (path === '/v1/passkeys/register/begin') return postOnly(method, () => authvora.passkeys.registerBegin(token || undefined, record(body)))
+  if (path === '/v1/passkeys/register/finish') {
+    return postOnly(method, async () => {
+      const result = await authvora.passkeys.registerFinish(token || undefined, body, context)
+      return sessionEnvelope(result.session, { passkey: result.passkey }, request, options, transport)
+    })
+  }
+  if (path === '/v1/passkeys/authenticate/begin') {
+    return postOnly(method, () => authvora.passkeys.authenticateBegin(token || undefined, record(body)))
+  }
+  if (path === '/v1/passkeys/authenticate/finish') {
+    return postOnly(method, async () => {
+      const result = await authvora.passkeys.authenticateFinish(token || undefined, body, context)
+      if ('accessToken' in result) return sessionEnvelope(result, {}, request, options, transport)
+      return { status: 200, body: result, cookies: [] }
+    })
+  }
+  if (path === '/v1/mfa/totp/enroll/begin') {
+    return postOnly(method, () => authvora.totp.enrollBegin({ accessToken: token || undefined, mfaToken: field(body, 'mfaToken') || undefined }))
+  }
+  if (path === '/v1/mfa/totp/enroll/confirm') {
+    return postOnly(method, async () => {
+      const result = await authvora.totp.enrollConfirm(
+        { accessToken: token || undefined, mfaToken: field(body, 'mfaToken') || undefined, code: field(body, 'code') },
+        context,
+      )
+      return sessionEnvelope(result.session, { recoveryCodes: result.recoveryCodes }, request, options, transport)
+    })
+  }
+  if (path === '/v1/mfa/totp/verify') {
+    return postOnly(method, async () => {
+      const session = await authvora.totp.verify(
+        { mfaToken: field(body, 'mfaToken'), code: field(body, 'code') || undefined, recoveryCode: field(body, 'recoveryCode') || undefined },
+        context,
+      )
+      return sessionEnvelope(session, {}, request, options, transport)
+    })
+  }
+  if (path === '/v1/mfa/totp/recovery-codes') {
+    return postOnly(method, () =>
+      authvora.totp.regenerate({
+        accessToken: token || undefined,
+        password: field(body, 'password') || undefined,
+        code: field(body, 'code') || undefined,
+        recoveryCode: field(body, 'recoveryCode') || undefined,
+      }),
+    )
+  }
+  if (path === '/v1/mfa/totp' && method === 'DELETE') {
+    return json(
+      await authvora.totp.disable(
+        {
+          accessToken: token || undefined,
+          password: field(body, 'password') || undefined,
+          code: field(body, 'code') || undefined,
+          recoveryCode: field(body, 'recoveryCode') || undefined,
+        },
+        context,
+      ),
+      200,
+    )
+  }
+  if (path === '/v1/login/email-otp/request') {
+    return postOnly(method, () => authvora.emailOtp.request(field(body, 'email'), context))
+  }
+  if (path === '/v1/login/email-otp/verify') {
+    return postOnly(method, async () => {
+      const data = record(body)
+      const session = await authvora.emailOtp.verify(
+        { email: data.email as string, code: data.code as string, acceptedTermsAndPrivacy: data.acceptedTermsAndPrivacy === true },
+        context,
+      )
+      return sessionEnvelope(session, {}, request, options, transport)
+    })
+  }
+  if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+}
+
+async function postOnly(method: string, run: () => Promise<Record<string, unknown> | FactorResult>): Promise<Response> {
+  if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  const result = await run()
+  if (isFactorResult(result)) return json(result.body, result.status, result.cookies)
+  return json(result, 200)
+}
+
+interface FactorResult {
+  status: number
+  body: Record<string, unknown>
+  cookies: string[]
+}
+
+function isFactorResult(value: Record<string, unknown> | FactorResult): value is FactorResult {
+  return 'cookies' in value && 'status' in value && 'body' in value
+}
+
+function sessionEnvelope(
+  session: IssuedSession | undefined,
+  extra: Record<string, unknown>,
+  request: Request,
+  options: AuthvoraHandlerOptions,
+  transport: SessionTransport,
+): FactorResult {
+  if (!session) return { status: 200, body: extra, cookies: [] }
+  const shaped = presentSession(session, request, options, transport)
+  return { status: 200, body: { ...shaped.body, ...extra }, cookies: shaped.cookies }
+}
+
 async function oauthHttp(
   options: AuthvoraHandlerOptions,
   authvora: Authvora,
@@ -403,6 +536,11 @@ function errorResponse(error: unknown): Response {
     const message = error.code === 'DATABASE_UNREACHABLE' || error.code === 'MIGRATION_FAILED' ? 'Request failed.' : error.message
     const body: Record<string, unknown> = { code: error.code, message }
     if (error.code === 'PASSWORD_TOO_WEAK' && Array.isArray(error.details.missing)) body.missing = error.details.missing
+    if (error.code === 'MFA_REQUIRED') {
+      body.mfaToken = error.details.mfaToken
+      body.totpRequired = true
+      body.enrollmentRequired = error.details.enrollmentRequired === true
+    }
     const extra: Record<string, string> = {}
     if (error.code === 'RESEND_COOLDOWN' && typeof error.details.retryAfterSeconds === 'number') {
       body.retryAfterSeconds = error.details.retryAfterSeconds

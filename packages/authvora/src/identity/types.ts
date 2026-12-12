@@ -98,6 +98,15 @@ export type AuthvoraEventName =
   | 'password.reset_requested'
   | 'oauth.linked'
   | 'oauth.unlinked'
+  | 'passkey.registered'
+  | 'passkey.removed'
+  | 'passkey.authenticated'
+  | 'totp.enrolled'
+  | 'totp.disabled'
+  | 'mfa.challenged'
+  | 'mfa.verified'
+  | 'email_otp.requested'
+  | 'email_otp.verified'
 
 export interface AuthvoraEvent {
   schemaVersion: 1
@@ -112,7 +121,7 @@ export interface AuthvoraEvent {
   provider?: string
 }
 
-export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset'
+export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset' | 'email_otp'
 
 export interface AuthvoraMailData {
   firstName: string | null

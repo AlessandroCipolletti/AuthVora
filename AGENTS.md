@@ -16,20 +16,20 @@ node packages/authvora/bin/authvora.js --help
 
 `pnpm run ci` typechecks, runs ESLint, runs the package tests, and checks branding. GitHub Actions runs the same command on every push and pull request to `main` or `master`.
 
-`pnpm run recipes` runs `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, and `fake-google-login` on in-memory SQLite. Optional database drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
+`pnpm run recipes` runs `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, and `email-otp-login` on in-memory SQLite. Optional database drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
 
 ## Layout
 
 - `packages/authvora` is the only package. Public imports are `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, and `authvora/mcp`.
-- `createAuthvora({ storage: { databaseUrl }, features, autoMigrate: false })` opens the database and returns `migrate`, `doctor`, `features`, `users`, `sessions`, `email`, `password`, `loginMethods`, and `oauth`. `createAuthvoraHandler` mounts signup, login, logout, refresh, verify, `PATCH /v1/me`, `GET /v1/login-methods`, the OAuth routes, and, when those features are enabled, email confirm/resend and password reset. `createMcpServer` still throws `NOT_IMPLEMENTED`. Do not migrate on import. `autoMigrate` defaults to false.
-- `packages/authvora/capabilities.json` marks `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, and `oauth-apple` `tested` because their allowlisted tests exist. Do not mark another feature `tested` without that allowlist, docs, and a recipe. `docs/agents/capabilities.json` must stay identical.
+- `createAuthvora({ storage: { databaseUrl }, features, autoMigrate: false })` opens the database and returns `migrate`, `doctor`, `features`, `users`, `sessions`, `email`, `password`, `loginMethods`, `oauth`, `passkeys`, `totp`, and `emailOtp`. `createAuthvoraHandler` mounts signup, login, logout, refresh, verify, `PATCH /v1/me`, `GET /v1/login-methods`, the OAuth routes, passkey routes, TOTP routes, email OTP routes, and, when those features are enabled, email confirm/resend and password reset. `createMcpServer` still throws `NOT_IMPLEMENTED`. Do not migrate on import. `autoMigrate` defaults to false.
+- `packages/authvora/capabilities.json` marks `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, and `email-otp` `tested` because their allowlisted tests exist. Do not mark another feature `tested` without that allowlist, docs, and a recipe. `docs/agents/capabilities.json` must stay identical.
 - Architecture choices are accepted in `adr/` (0000–0021). The index is [llms.txt](llms.txt). Change a decision with a new ADR. Do not silently edit an accepted decision.
 
 ## Safety
 
-- Never log secrets, session tokens, or password material.
+- Never log secrets, session tokens, password material, OTP codes, TOTP secrets, or recovery codes.
 - Publishing is a maintainer action. Agents must not publish, and must not read or write `.env.release.local`.
 
 ## Milestones
 
-Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). Storage, migrate, the feature registry, password sessions, email verification, password reset, and Google, Facebook, GitHub, and Apple sign-in are in place. Tenancy behavior and other optional-feature SQL are not implemented.
+Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). Storage, migrate, the feature registry, password sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, and email OTP are in place. Tenancy and the remaining optional-feature SQL are not implemented.

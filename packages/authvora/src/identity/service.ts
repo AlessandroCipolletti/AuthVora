@@ -7,6 +7,8 @@ import { hashToken, hashesEqual, readToken, signToken, type TokenClaims } from '
 import { evaluatePassword, hashPassword, passwordTooLong, passwordsMatch } from './password.js'
 import { IdentityRepository, type PasswordResetRecord } from './repository.js'
 import type { AuthvoraStore } from '../storage/store.js'
+import { beginMfaChallenge, type MfaChallenge } from '../totp/gate.js'
+import { MfaRepository, TotpRepository } from '../totp/repository.js'
 import type {
   AuthvoraEvent,
   AuthvoraEventName,
@@ -43,12 +45,16 @@ type RefreshOutcome =
 
 export class IdentityService {
   private readonly repo: IdentityRepository
+  private readonly totpSecrets: TotpRepository
+  private readonly mfaTokens: MfaRepository
 
   constructor(
     store: AuthvoraStore,
     private readonly config: ResolvedConfig,
   ) {
     this.repo = new IdentityRepository(store)
+    this.totpSecrets = new TotpRepository(store)
+    this.mfaTokens = new MfaRepository(store)
   }
 
   async signup(input: SignupInput, context: RequestContext = {}): Promise<IssuedSession> {
@@ -91,7 +97,7 @@ export class IdentityService {
     const user: AuthvoraUser = { ...draft, emailVerifiedAt: verification.emailVerifiedAt }
     const passwordHash = await hashPassword(password, this.config.bcryptCost)
     const events: AuthvoraEvent[] = []
-    let session: SessionResult | undefined
+    const outcome: { session?: SessionResult; challenge?: MfaChallenge } = {}
     try {
       await this.repo.transaction(async () => {
         const existing = await this.repo.findUserByEmail(email)
@@ -113,14 +119,15 @@ export class IdentityService {
         const created = this.#event('user.created', user.id, iso, { email: user.email })
         await this.repo.audit(created, context)
         events.push(created)
-        session = await this.#mint(user, context, ['password'], secret, events)
+        const issued = await this.#issueOrChallenge(user, context, ['password'], secret, events)
+        outcome.session = issued.session
+        outcome.challenge = issued.challenge
         if (verification.mail) await deliverMail(this.config, verification.mail)
       })
     } catch (error) {
       rethrow(error)
     }
-    if (!session) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
-    return this.#finish(events, session, user)
+    return this.#complete(events, outcome.session, outcome.challenge, user)
   }
 
   async login(input: LoginInput, context: RequestContext = {}): Promise<IssuedSession> {
@@ -138,16 +145,17 @@ export class IdentityService {
     if (!user || !passwordHash || !matches) throw new AuthvoraError('INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE)
     if (!accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
     const events: AuthvoraEvent[] = []
-    let session: SessionResult | undefined
+    const outcome: { session?: SessionResult; challenge?: MfaChallenge } = {}
     try {
       await this.repo.transaction(async () => {
-        session = await this.#mint(user, context, ['password'], secret, events)
+        const issued = await this.#issueOrChallenge(user, context, ['password'], secret, events)
+        outcome.session = issued.session
+        outcome.challenge = issued.challenge
       })
     } catch (error) {
       rethrow(error)
     }
-    if (!session) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
-    return this.#finish(events, session)
+    return this.#complete(events, outcome.session, outcome.challenge)
   }
 
   async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthvoraUser> {
@@ -237,6 +245,28 @@ export class IdentityService {
     }
     if (!session) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
     return this.#finish(events, session)
+  }
+
+  async finishPrimaryAuth(
+    user: AuthvoraUser,
+    amr: string[],
+    context: RequestContext = {},
+    prior: { events?: AuthvoraEvent[]; created?: AuthvoraUser } = {},
+  ): Promise<IssuedSession> {
+    const secret = this.#secret()
+    if (!accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
+    const events = [...(prior.events ?? [])]
+    const outcome: { session?: SessionResult; challenge?: MfaChallenge } = {}
+    try {
+      await this.repo.transaction(async () => {
+        const issued = await this.#issueOrChallenge(user, context, cleanAmr(amr), secret, events)
+        outcome.session = issued.session
+        outcome.challenge = issued.challenge
+      })
+    } catch (error) {
+      rethrow(error)
+    }
+    return this.#complete(events, outcome.session, outcome.challenge, prior.created)
   }
 
   async refresh(refreshToken: string, context: RequestContext = {}): Promise<IssuedSession> {
@@ -360,7 +390,7 @@ export class IdentityService {
     const now = this.config.now()
     const iso = now.toISOString()
     const events: AuthvoraEvent[] = []
-    let session: SessionResult | undefined
+    const outcome: { session?: SessionResult; challenge?: MfaChallenge } = {}
     let welcome: AuthvoraUser | undefined
     try {
       await this.repo.transaction(async () => {
@@ -376,7 +406,9 @@ export class IdentityService {
         await this.repo.audit(event)
         events.push(event)
         welcome = user
-        session = await this.#mint(user, context, [], secret, events)
+        const issued = await this.#issueOrChallenge(user, context, [], secret, events)
+        outcome.session = issued.session
+        outcome.challenge = issued.challenge
       })
     } catch (error) {
       rethrow(error)
@@ -388,8 +420,7 @@ export class IdentityService {
         // A failed notice does not undo a confirmed address.
       }
     }
-    if (!session) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
-    return this.#finish(events, session)
+    return this.#complete(events, outcome.session, outcome.challenge)
   }
 
   async lockoutStatus(userId: string) {
@@ -565,6 +596,41 @@ export class IdentityService {
     const event = this.#event('session.revoked', userId, iso, { sessionId, reason: 'refresh_reuse' })
     await this.repo.audit(event, context)
     events.push(event)
+  }
+
+  async #issueOrChallenge(
+    user: AuthvoraUser,
+    context: RequestContext,
+    amr: string[],
+    secret: string,
+    events: AuthvoraEvent[],
+  ): Promise<{ session?: SessionResult; challenge?: MfaChallenge }> {
+    const challenge = await beginMfaChallenge(this.totpSecrets, this.mfaTokens, this.config, user.id, amr)
+    if (!challenge) return { session: await this.#mint(user, context, amr, secret, events) }
+    const iso = this.config.now().toISOString()
+    const event = this.#event('mfa.challenged', user.id, iso, { reason: challenge.enrollmentRequired ? 'enroll' : 'verify' })
+    await this.repo.audit(event, context)
+    events.push(event)
+    return { challenge }
+  }
+
+  async #complete(
+    events: AuthvoraEvent[],
+    session: SessionResult | undefined,
+    challenge: MfaChallenge | undefined,
+    created?: AuthvoraUser,
+  ): Promise<IssuedSession> {
+    if (challenge) {
+      await this.#flush(events)
+      if (created && this.config.hooks.onUserCreated) await this.config.hooks.onUserCreated(created)
+      throw new AuthvoraError('MFA_REQUIRED', 'A second factor is required.', {
+        mfaToken: challenge.token,
+        totpRequired: true,
+        enrollmentRequired: challenge.enrollmentRequired,
+      })
+    }
+    if (!session) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
+    return this.#finish(events, session, created)
   }
 
   async #mint(user: AuthvoraUser, context: RequestContext, amr: string[], secret: string, events: AuthvoraEvent[]): Promise<SessionResult> {

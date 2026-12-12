@@ -2,7 +2,10 @@ import { resolveConfig, redactConfig, type AuthMode, type AuthvoraConfigInput, t
 import { AuthvoraError, sanitizeDbError } from '../errors.js'
 import { IdentityService } from '../identity/service.js'
 import { loginMethodsReport, oauthStatus, type LoginMethodsDiscovery } from '../oauth/login-methods.js'
+import { EmailOtpService } from '../email-otp/service.js'
 import { OAuthService } from '../oauth/service.js'
+import { TotpService } from '../totp/service.js'
+import { PasskeyService, type PasskeyRegisterResult, type PasskeySummary } from '../webauthn/service.js'
 import type { OAuthAuthorizeInput, OAuthCallbackInput, OAuthCallbackResult, OAuthProviderStatus } from '../oauth/types.js'
 import type { EmailVerificationStatus } from '../email/lockout.js'
 import type {
@@ -79,6 +82,28 @@ export class Authvora {
     get: () => LoginMethodsDiscovery
   }
 
+  readonly passkeys: {
+    registerBegin: (accessToken: string | undefined, input?: Record<string, unknown>) => Promise<Record<string, unknown>>
+    registerFinish: (accessToken: string | undefined, body: unknown, context?: RequestContext) => Promise<PasskeyRegisterResult>
+    authenticateBegin: (accessToken: string | undefined, input?: Record<string, unknown>) => Promise<Record<string, unknown>>
+    authenticateFinish: (accessToken: string | undefined, body: unknown, context?: RequestContext) => Promise<IssuedSession | { ok: true }>
+    list: (accessToken: string) => Promise<{ passkeys: PasskeySummary[] }>
+    remove: (accessToken: string, id: string, context?: RequestContext) => Promise<{ ok: true }>
+  }
+
+  readonly totp: {
+    enrollBegin: (input: { accessToken?: string; mfaToken?: string }) => Promise<{ secret: string; otpauthUri: string }>
+    enrollConfirm: (input: { accessToken?: string; mfaToken?: string; code?: string }, context?: RequestContext) => Promise<{ recoveryCodes: string[]; session?: IssuedSession }>
+    verify: (input: { mfaToken?: string; code?: string; recoveryCode?: string }, context?: RequestContext) => Promise<IssuedSession>
+    disable: (input: { accessToken?: string; password?: string; code?: string; recoveryCode?: string }, context?: RequestContext) => Promise<{ ok: true }>
+    regenerate: (input: { accessToken?: string; password?: string; code?: string; recoveryCode?: string }) => Promise<{ recoveryCodes: string[] }>
+  }
+
+  readonly emailOtp: {
+    request: (email: string, context?: RequestContext) => Promise<{ message: string }>
+    verify: (input: { email?: string; code?: string; acceptedTermsAndPrivacy?: boolean }, context?: RequestContext) => Promise<IssuedSession>
+  }
+
   readonly oauth: {
     status: (provider: string) => OAuthProviderStatus
     authorize: (provider: string, input?: OAuthAuthorizeInput) => Promise<{ authorizationUrl: string }>
@@ -97,6 +122,9 @@ export class Authvora {
     this.#config = resolveConfig(input)
     const run = <T>(fn: (service: IdentityService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withIdentity(fn))
     const runOAuth = <T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withOAuth(fn))
+    const runPasskeys = <T>(fn: (passkeys: PasskeyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withPasskeys(fn))
+    const runTotp = <T>(fn: (totp: TotpService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withTotp(fn))
+    const runEmailOtp = <T>(fn: (emailOtp: EmailOtpService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withEmailOtp(fn))
     this.users = {
       signup: (input, context) => run((service) => service.signup(input, context)),
       login: (input, context) => run((service) => service.login(input, context)),
@@ -124,6 +152,25 @@ export class Authvora {
     }
     this.loginMethods = {
       get: () => loginMethodsReport(this.#config),
+    }
+    this.passkeys = {
+      registerBegin: (accessToken, input) => runPasskeys((passkeys) => passkeys.registerBegin(accessToken, input ?? {})),
+      registerFinish: (accessToken, body, context) => runPasskeys((passkeys) => passkeys.registerFinish(accessToken, body, context)),
+      authenticateBegin: (accessToken, input) => runPasskeys((passkeys) => passkeys.authenticateBegin(accessToken, input ?? {})),
+      authenticateFinish: (accessToken, body, context) => runPasskeys((passkeys) => passkeys.authenticateFinish(accessToken, body, context)),
+      list: (accessToken) => runPasskeys((passkeys) => passkeys.list(accessToken)),
+      remove: (accessToken, id, context) => runPasskeys((passkeys) => passkeys.remove(accessToken, id, context)),
+    }
+    this.totp = {
+      enrollBegin: (input) => runTotp((totp) => totp.enrollBegin(input)),
+      enrollConfirm: (input, context) => runTotp((totp) => totp.enrollConfirm(input, context)),
+      verify: (input, context) => runTotp((totp) => totp.verify(input, context)),
+      disable: (input, context) => runTotp((totp) => totp.disable(input, context)),
+      regenerate: (input) => runTotp((totp) => totp.regenerate(input)),
+    }
+    this.emailOtp = {
+      request: (email, context) => runEmailOtp((emailOtp) => emailOtp.request(email, context)),
+      verify: (input, context) => runEmailOtp((emailOtp) => emailOtp.verify(input, context)),
     }
     this.oauth = {
       status: (provider) => oauthStatus(this.#config, provider),
@@ -189,6 +236,24 @@ export class Authvora {
   async #withIdentity<T>(fn: (service: IdentityService) => Promise<T>): Promise<T> {
     const store = await this.#readyStore()
     return fn(new IdentityService(store, this.#config))
+  }
+
+  async #withPasskeys<T>(fn: (passkeys: PasskeyService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new PasskeyService(store, this.#config, identity))
+  }
+
+  async #withTotp<T>(fn: (totp: TotpService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new TotpService(store, this.#config, identity))
+  }
+
+  async #withEmailOtp<T>(fn: (emailOtp: EmailOtpService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new EmailOtpService(store, this.#config, identity))
   }
 
   async #withOAuth<T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> {
