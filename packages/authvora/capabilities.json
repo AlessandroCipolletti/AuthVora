@@ -15,6 +15,26 @@
       "id": "password-reset",
       "status": "tested",
       "tests": ["password-reset.test.js"]
+    },
+    {
+      "id": "oauth-google",
+      "status": "tested",
+      "tests": ["oauth.test.js"]
+    },
+    {
+      "id": "oauth-facebook",
+      "status": "tested",
+      "tests": ["oauth.test.js"]
+    },
+    {
+      "id": "oauth-github",
+      "status": "tested",
+      "tests": ["oauth.test.js"]
+    },
+    {
+      "id": "oauth-apple",
+      "status": "tested",
+      "tests": ["oauth.test.js"]
     }
   ]
 }

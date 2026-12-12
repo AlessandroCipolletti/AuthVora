@@ -1,6 +1,6 @@
 import { createAuthvoraHandler } from 'authvora/http'
 import { createAuthvora } from 'authvora/server'
-import { createFakeMailer } from 'authvora/testing'
+import { createFakeMailer, createFakeOAuth } from 'authvora/testing'
 
 const SECRET = 'recipe-jwt-secret-with-enough-entropy-01'
 
@@ -11,6 +11,7 @@ function base(extra) {
     mode: 'test',
     featureEnv: null,
     loginMethods: ['password'],
+    oauth: {},
     jwtSecret: SECRET,
     bcryptCost: 4,
     authMode: 'bearer',
@@ -180,10 +181,98 @@ async function requestReset() {
   }
 }
 
+async function loginMethods() {
+  const auth = createAuthvora(
+    base({
+      features: ['oauth-google'],
+      loginMethods: ['password', 'google'],
+      oauth: {
+        google: {
+          clientId: 'google-client',
+          clientSecret: 'google-secret',
+          redirectUri: 'https://app.example/oauth/google/callback',
+        },
+      },
+    }),
+  )
+  try {
+    const report = auth.loginMethods.get()
+    if (report.methods.join(',') !== 'password,google') throw new Error('discovery')
+    if (report.oauth.google.configured !== true || report.oauth.facebook.enabled !== false) throw new Error('discovery')
+    if (report.totpPolicy !== 'off') throw new Error('discovery')
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const response = await handler(new Request('http://127.0.0.1/v1/login-methods'))
+    if (response.status !== 200) throw new Error('discovery')
+    const body = await response.json()
+    if (body.methods.join(',') !== 'password,google') throw new Error('discovery')
+  } finally {
+    await auth.close()
+  }
+}
+
+async function fakeGoogleLogin() {
+  const fake = createFakeOAuth()
+  fake.identify('google', {
+    subject: 'google-subject-1',
+    email: 'ada@example.com',
+    emailVerified: true,
+    givenName: 'Ada',
+    familyName: 'Lovelace',
+  })
+  const auth = createAuthvora(
+    base({
+      features: ['oauth-google'],
+      loginMethods: ['google'],
+      oauth: {
+        returnUrls: ['https://app.example/done'],
+        google: {
+          clientId: 'google-client',
+          clientSecret: 'google-secret',
+          redirectUri: 'https://app.example/oauth/google/callback',
+        },
+        transport: fake.transport,
+      },
+    }),
+  )
+  try {
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const started = await handler(
+      new Request('http://127.0.0.1/v1/oauth/google/authorize?acceptedTermsAndPrivacy=true'),
+    )
+    if (started.status !== 302) throw new Error('authorize')
+    const location = started.headers.get('location')
+    if (!location || !location.startsWith('https://accounts.google.com/')) throw new Error('authorize')
+    const state = new URL(location).searchParams.get('state')
+    if (!state) throw new Error('authorize')
+    const callback = await handler(
+      new Request(`http://127.0.0.1/v1/oauth/google/callback?code=auth-code&state=${encodeURIComponent(state)}`),
+    )
+    if (callback.status !== 200) throw new Error('callback')
+    const pending = await callback.json()
+    if (!pending.exchangeCode || pending.provider !== 'google') throw new Error('callback')
+    const exchanged = await handler(
+      new Request('http://127.0.0.1/v1/oauth/google/exchange', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: pending.exchangeCode }),
+      }),
+    )
+    if (exchanged.status !== 200) throw new Error('exchange')
+    const session = await exchanged.json()
+    if (session.user.email !== 'ada@example.com' || !session.accessToken) throw new Error('exchange')
+    const verified = await auth.sessions.verifyAccess(session.accessToken)
+    if (verified.user.id !== session.user.id) throw new Error('verify')
+  } finally {
+    await auth.close()
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
   ['request-reset', requestReset],
+  ['login-methods', loginMethods],
+  ['fake-google-login', fakeGoogleLogin],
 ]
 
 for (const [name, run] of scenarios) {

@@ -9,6 +9,10 @@ import { createAuthvoraHandler } from 'authvora/http'
 import { assertEmailVerificationUnlocked, createAuthvora, isEmailVerificationLockout } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
 
+for (const key of Object.keys(process.env)) {
+  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP)_/.test(key)) delete process.env[key]
+}
+
 const SECRET = 'test-secret-test-secret-test-secret'
 const STRONG = 'recipe-jwt-secret-with-enough-entropy-01'
 const PASSWORD = 'Password1'
@@ -39,6 +43,7 @@ function openMail(overrides = {}) {
     bcryptCost: 4,
     authMode: 'bearer',
     requireAcceptedTerms: true,
+    oauth: {},
     hooks: {
       sendMail: (message) => mailer.sendMail(message),
       onEvent: (event) => events.push(event),

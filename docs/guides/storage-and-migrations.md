@@ -30,12 +30,14 @@ Importing the package does not migrate. `autoMigrate` defaults to **false**.
 - `authvora_session_accesses`
 - `authvora_audit_logs`
 
-Those tables store identity data only. There are no billing columns. Email verification and password-reset values are hashes on `authvora_users`, not raw tokens. Those two features do not add tables, so migrate still records an empty version `0` baseline for them. Other optional features are registered now. Until their steps ship, migrate records an empty baseline and creates no extra tables. A later step raises that version when it adds SQL.
+Those tables store identity data only. There are no billing columns. Email verification and password-reset values are hashes on `authvora_users`, not raw tokens. Those two features do not add tables, so migrate still records an empty version `0` baseline for them.
+
+Enabling any of `oauth-google`, `oauth-facebook`, `oauth-github`, or `oauth-apple` applies one shared version `1` baseline. `CREATE TABLE IF NOT EXISTS` makes any subset safe. The tables are `authvora_oauth_identities`, `authvora_oauth_states`, and `authvora_oauth_exchange_codes`. Identities are unique on provider plus subject, and on user plus provider. State and exchange codes are stored as SHA-256 hashes. Other optional features are registered now. Until their steps ship, migrate records an empty baseline and creates no extra tables.
 
 `authvora migrate status` reports each baseline. Running migrate again is a no-op. `authvora features list` prints the registry as JSON. `features enable` and `features disable` are not available yet. Set `AUTHVORA_FEATURES`, or pass `features` to `createAuthvora`, and run migrate. Passing `features` wins over the environment variable. The CLI reads the environment, and `--features` overrides it for that command. Disabling a feature does not drop tables. There is no drop-tables command.
 
-`authvora doctor` checks that the database answers, that the core baseline is applied, and that `AUTHVORA_JWT_SECRET` is present and strong outside test mode. See [Doctor](../agents/doctor.md). `redactConfig` keeps sqlite URLs, redacts every other database URL, and reports the JWT secret only as `hasJwtSecret`.
+`authvora doctor` checks that the database answers, that enabled baselines with SQL are applied (core and OAuth), and that `AUTHVORA_JWT_SECRET` is present and strong outside test mode. See [Doctor](../agents/doctor.md). `redactConfig` keeps sqlite URLs, redacts every other database URL, reports the JWT secret only as `hasJwtSecret`, and omits OAuth client secrets and the Apple private key.
 
 Store emails in a normalized form before insert. A host can use the same database URL as Payvora or Filevora. AuthVora only creates `authvora_*` tables.
 
-Password signup, login, sessions, email verification, and password reset are in [Host integration](../agents/host-integration.md). OAuth and tenancy are not implemented.
+Password signup, login, sessions, email verification, password reset, and OAuth are in [Host integration](../agents/host-integration.md). Tenancy is not implemented.

@@ -2,6 +2,8 @@ import { AuthvoraError } from './errors.js'
 import { resolveConfiguredFeatures } from './features/configured.js'
 import type { PasswordPolicy } from './identity/password.js'
 import type { AuthvoraHooks } from './identity/types.js'
+import { publicOAuthConfig, resolveOAuthSettings } from './oauth/settings.js'
+import type { OAuthSettingsInput, ResolvedOAuthSettings } from './oauth/types.js'
 import {
   isLoginMethod,
   isSecondFactor,
@@ -18,6 +20,7 @@ export type AuthMode = 'bearer' | 'cookie' | 'both'
 export type SignupMode = 'open' | 'inviteOnly'
 export type CookieSameSite = 'Lax' | 'Strict' | 'None'
 export type CookieSecure = boolean | 'auto'
+export type TotpPolicy = 'off' | 'optional' | 'required'
 
 export interface CookieSettings {
   accessName: string
@@ -47,6 +50,9 @@ export interface AuthvoraConfigInput {
   mode?: AuthvoraMode
   loginMethods?: string | readonly string[]
   secondFactors?: string | readonly string[]
+  totpPolicy?: TotpPolicy
+  /** When set, replaces OAuth environment variables. Omit it to read them. */
+  oauth?: OAuthSettingsInput
   jwtSecret?: string
   authMode?: AuthMode
   signupMode?: SignupMode
@@ -85,6 +91,8 @@ export interface ResolvedConfig {
   mode: AuthvoraMode
   loginMethods: readonly LoginMethod[]
   secondFactors: readonly SecondFactor[]
+  totpPolicy: TotpPolicy
+  oauth: ResolvedOAuthSettings
   jwtSecret?: string
   authMode: AuthMode
   signupMode: SignupMode
@@ -178,6 +186,8 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     mode: config.mode,
     loginMethods: [...config.loginMethods],
     secondFactors: [...config.secondFactors],
+    totpPolicy: config.totpPolicy,
+    oauth: publicOAuthConfig(config.oauth),
     hasJwtSecret: Boolean(config.jwtSecret),
     authMode: config.authMode,
     signupMode: config.signupMode,
@@ -216,8 +226,13 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const loginMethods = resolveLoginMethods(input, env)
   const secondFactors = resolveSecondFactors(input, env)
   assertMethodFeatures(loginMethods, secondFactors, features)
+  const totpPolicy = resolveTotpPolicy(input, env)
+  const oauth = resolveOAuthSettings(input.oauth, env)
   const jwtSecret = input.jwtSecret !== undefined ? input.jwtSecret : env.AUTHVORA_JWT_SECRET
   const mode = resolveMode(input, env)
+  if (mode === 'production' && oauth.transport) {
+    throw new AuthvoraError('INVALID_CONFIG', 'An OAuth transport override is not allowed in production.')
+  }
   const accessTtlSeconds = resolveInt(input.accessTtlSeconds, env.AUTHVORA_ACCESS_TTL_SECONDS, 3600, 60, 86_400, 'access TTL')
   const refreshTtlSeconds = resolveInt(input.refreshTtlSeconds, env.AUTHVORA_REFRESH_TTL_SECONDS, 7 * 24 * 60 * 60, 120, 90 * 86_400, 'refresh TTL')
   if (refreshTtlSeconds <= accessTtlSeconds) {
@@ -271,6 +286,8 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     mode,
     loginMethods,
     secondFactors,
+    totpPolicy,
+    oauth,
     jwtSecret: jwtSecret && jwtSecret.length > 0 ? jwtSecret : undefined,
     authMode: resolveEnum(input.authMode, env.AUTHVORA_AUTH_MODE, ['bearer', 'cookie', 'both'] as const, 'bearer', 'auth mode'),
     signupMode: resolveEnum(input.signupMode, env.AUTHVORA_SIGNUP_MODE, ['open', 'inviteOnly'] as const, 'open', 'signup mode'),
@@ -287,6 +304,13 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     skipEmailVerification,
     logAuthEmailsToConsole,
   }
+}
+
+function resolveTotpPolicy(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv): TotpPolicy {
+  const raw = input.totpPolicy !== undefined ? input.totpPolicy : env.AUTHVORA_TOTP_POLICY?.trim()
+  if (raw === undefined || raw === '') return 'off'
+  if (raw === 'off' || raw === 'optional' || raw === 'required') return raw
+  throw new AuthvoraError('INVALID_CONFIG', `Unknown TOTP policy ${raw}.`)
 }
 
 function resolveEnum<T extends string>(input: T | undefined, envValue: string | undefined, allowed: readonly T[], fallback: T, label: string): T {

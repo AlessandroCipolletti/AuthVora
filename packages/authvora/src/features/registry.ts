@@ -99,6 +99,7 @@ function oauthRoutes(provider: string): string[] {
     `GET /v1/oauth/${provider}/callback`,
     `POST /v1/oauth/${provider}/callback`,
     `POST /v1/oauth/${provider}/exchange`,
+    `DELETE /v1/oauth/${provider}`,
   ]
 }
 
@@ -174,6 +175,7 @@ export const CORE_FEATURE: CoreDefinition = {
     'cookies.domain',
     'cookies.sameSite',
     'cookies.secure',
+    'oauth.returnUrls',
   ],
   env: [
     'AUTHVORA_DATABASE_URL',
@@ -195,6 +197,7 @@ export const CORE_FEATURE: CoreDefinition = {
     'AUTHVORA_COOKIE_DOMAIN',
     'AUTHVORA_COOKIE_SAMESITE',
     'AUTHVORA_COOKIE_SECURE',
+    'AUTHVORA_OAUTH_RETURN_URLS',
   ],
   capabilities: ['migrate', 'migrateStatus', 'doctor', 'featureRegistry', 'users', 'sessions'],
   docs: 'docs/agents/host-integration.md',
@@ -239,6 +242,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     config: ['oauth.google.clientId', 'oauth.google.clientSecret', 'oauth.google.redirectUri'],
     env: ['AUTHVORA_GOOGLE_CLIENT_ID', 'AUTHVORA_GOOGLE_CLIENT_SECRET', 'AUTHVORA_GOOGLE_REDIRECT_URI'],
     capabilities: ['oauth-google'],
+    docs: 'docs/agents/oauth.md',
   }),
   'oauth-facebook': feature({
     id: 'oauth-facebook',
@@ -250,6 +254,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     config: ['oauth.facebook.clientId', 'oauth.facebook.clientSecret', 'oauth.facebook.redirectUri'],
     env: ['AUTHVORA_FACEBOOK_CLIENT_ID', 'AUTHVORA_FACEBOOK_CLIENT_SECRET', 'AUTHVORA_FACEBOOK_REDIRECT_URI'],
     capabilities: ['oauth-facebook'],
+    docs: 'docs/agents/oauth.md',
   }),
   'oauth-github': feature({
     id: 'oauth-github',
@@ -258,9 +263,15 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     tables: OAUTH_TABLES,
     routes: oauthRoutes('github'),
     events: ['oauth.linked', 'oauth.unlinked'],
-    config: ['oauth.github.clientId', 'oauth.github.clientSecret', 'oauth.github.redirectUri'],
-    env: ['AUTHVORA_GITHUB_CLIENT_ID', 'AUTHVORA_GITHUB_CLIENT_SECRET', 'AUTHVORA_GITHUB_REDIRECT_URI'],
+    config: ['oauth.github.clientId', 'oauth.github.clientSecret', 'oauth.github.redirectUri', 'oauth.github.requireVerifiedEmail'],
+    env: [
+      'AUTHVORA_GITHUB_CLIENT_ID',
+      'AUTHVORA_GITHUB_CLIENT_SECRET',
+      'AUTHVORA_GITHUB_REDIRECT_URI',
+      'AUTHVORA_GITHUB_REQUIRE_VERIFIED_EMAIL',
+    ],
     capabilities: ['oauth-github'],
+    docs: 'docs/agents/oauth.md',
   }),
   'oauth-apple': feature({
     id: 'oauth-apple',
@@ -284,6 +295,7 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
       'AUTHVORA_APPLE_REDIRECT_URI',
     ],
     capabilities: ['oauth-apple'],
+    docs: 'docs/agents/oauth.md',
   }),
   passkeys: feature({
     id: 'passkeys',

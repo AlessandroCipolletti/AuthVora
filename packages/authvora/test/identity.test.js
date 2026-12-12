@@ -7,6 +7,10 @@ import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
 import { createAuthvora } from 'authvora/server'
 
+for (const key of Object.keys(process.env)) {
+  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP)_/.test(key)) delete process.env[key]
+}
+
 const SECRET = 'test-secret-test-secret-test-secret'
 const PASSWORD = 'Password1'
 
@@ -24,6 +28,7 @@ function open(overrides = {}) {
     authMode: 'bearer',
     requireAcceptedTerms: true,
     signupMode: 'open',
+    oauth: {},
     ...overrides,
   })
 }

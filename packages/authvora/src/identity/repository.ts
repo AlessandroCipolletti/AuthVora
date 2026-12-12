@@ -397,6 +397,7 @@ export class IdentityRepository {
       reason: event.reason ?? null,
       fields: event.fields ?? null,
       email: event.email ?? null,
+      provider: event.provider ?? null,
     }
     await this.store.db.run(
       `INSERT INTO authvora_audit_logs (

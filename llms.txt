@@ -1,6 +1,6 @@
 # AuthVora
 
-Implementation is in progress. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, and password reset are `tested`. OAuth, tenancy, and MCP are not. See [capabilities.json](packages/authvora/capabilities.json).
+Implementation is in progress. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, and Google, Facebook, GitHub, and Apple sign-in are `tested`. Passkeys, TOTP, tenancy, and MCP are not. See [capabilities.json](packages/authvora/capabilities.json).
 
 ## Start here
 
@@ -10,8 +10,10 @@ Implementation is in progress. Architecture is locked in `adr/`. Password signup
 - [Host integration](docs/agents/host-integration.md) — mount core auth
 - [Email verification](docs/agents/email-verification.md) — grace, resend, lockout signal
 - [Password reset](docs/agents/password-reset.md) — generic request, single-use confirm, session revoke
+- [OAuth](docs/agents/oauth.md) — Google, Facebook, GitHub, and Apple; provider and subject
+- [Login methods](docs/agents/login-methods.md) — `AUTHVORA_LOGIN_METHODS` and `GET /v1/login-methods`
 - [Limitations](docs/limitations.md) — non-goals and residual security risks
-- [Features](docs/features.md) — `core`, email verification, and password reset are tested
+- [Features](docs/features.md) — `core`, email verification, password reset, and OAuth are tested
 - [Storage and migrations](docs/guides/storage-and-migrations.md)
 - [Doctor](docs/agents/doctor.md)
 - [Security](docs/agents/security.md) — [ADR 0021](adr/0021-threat-model.md)

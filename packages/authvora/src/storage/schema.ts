@@ -100,6 +100,56 @@ export function dialectSql(sql: string, dialect: SchemaDialect): string {
   return next
 }
 
+/**
+ * Shared by oauth-google, oauth-facebook, oauth-github, and oauth-apple.
+ * State and exchange codes are single-use. Identity is unique on provider and subject.
+ */
+export const OAUTH_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_oauth_identities (
+  id VARCHAR(128) PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL,
+  provider VARCHAR(32) NOT NULL,
+  subject VARCHAR(255) NOT NULL,
+  email VARCHAR(320),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (provider, subject),
+  UNIQUE (user_id, provider),
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_oauth_identities_user ON authvora_oauth_identities (user_id);
+CREATE TABLE IF NOT EXISTS authvora_oauth_states (
+  id VARCHAR(128) PRIMARY KEY,
+  provider VARCHAR(32) NOT NULL,
+  state_hash VARCHAR(128) NOT NULL UNIQUE,
+  code_verifier TEXT,
+  nonce TEXT,
+  redirect_uri TEXT NOT NULL,
+  return_url TEXT,
+  accepted_terms INTEGER NOT NULL DEFAULT 0,
+  link_user_id VARCHAR(128),
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_oauth_states_expires ON authvora_oauth_states (expires_at);
+CREATE TABLE IF NOT EXISTS authvora_oauth_exchange_codes (
+  id VARCHAR(128) PRIMARY KEY,
+  provider VARCHAR(32) NOT NULL,
+  code_hash VARCHAR(128) NOT NULL UNIQUE,
+  user_id VARCHAR(128) NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_authvora_oauth_exchange_expires ON authvora_oauth_exchange_codes (expires_at);
+`
+
 export function coreSchemaSql(dialect: SchemaDialect): string {
   return dialectSql(CORE_SCHEMA_SQL, dialect)
+}
+
+export function oauthSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(OAUTH_SCHEMA_SQL, dialect)
 }

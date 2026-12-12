@@ -1,6 +1,9 @@
 import { resolveConfig, redactConfig, type AuthMode, type AuthvoraConfigInput, type CookieSettings, type ResolvedConfig } from '../config.js'
 import { AuthvoraError, sanitizeDbError } from '../errors.js'
 import { IdentityService } from '../identity/service.js'
+import { loginMethodsReport, oauthStatus, type LoginMethodsDiscovery } from '../oauth/login-methods.js'
+import { OAuthService } from '../oauth/service.js'
+import type { OAuthAuthorizeInput, OAuthCallbackInput, OAuthCallbackResult, OAuthProviderStatus } from '../oauth/types.js'
 import type { EmailVerificationStatus } from '../email/lockout.js'
 import type {
   AuthvoraUser,
@@ -72,6 +75,18 @@ export class Authvora {
     reset: (input: PasswordResetInput) => Promise<{ ok: true }>
   }
 
+  readonly loginMethods: {
+    get: () => LoginMethodsDiscovery
+  }
+
+  readonly oauth: {
+    status: (provider: string) => OAuthProviderStatus
+    authorize: (provider: string, input?: OAuthAuthorizeInput) => Promise<{ authorizationUrl: string }>
+    callback: (provider: string, input?: OAuthCallbackInput) => Promise<OAuthCallbackResult>
+    exchange: (provider: string, code: string, context?: RequestContext) => Promise<IssuedSession>
+    unlink: (provider: string, accessToken: string, context?: RequestContext) => Promise<{ ok: true }>
+  }
+
   #config: ResolvedConfig
   #store?: AuthvoraStore
   #closed = false
@@ -81,6 +96,7 @@ export class Authvora {
   constructor(input: AuthvoraConfigInput) {
     this.#config = resolveConfig(input)
     const run = <T>(fn: (service: IdentityService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withIdentity(fn))
+    const runOAuth = <T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withOAuth(fn))
     this.users = {
       signup: (input, context) => run((service) => service.signup(input, context)),
       login: (input, context) => run((service) => service.login(input, context)),
@@ -105,6 +121,16 @@ export class Authvora {
     this.password = {
       requestReset: (email) => run((service) => service.requestPasswordReset(email)),
       reset: (input) => run((service) => service.resetPassword(input)),
+    }
+    this.loginMethods = {
+      get: () => loginMethodsReport(this.#config),
+    }
+    this.oauth = {
+      status: (provider) => oauthStatus(this.#config, provider),
+      authorize: (provider, input) => runOAuth((oauth) => oauth.authorize(provider, input)),
+      callback: (provider, input) => runOAuth((oauth) => oauth.callback(provider, input)),
+      exchange: (provider, code, context) => runOAuth((oauth) => oauth.exchange(provider, code, context)),
+      unlink: (provider, accessToken, context) => runOAuth((oauth) => oauth.unlink(provider, accessToken, context)),
     }
     this.features = {
       selected: this.#config.features,
@@ -163,6 +189,12 @@ export class Authvora {
   async #withIdentity<T>(fn: (service: IdentityService) => Promise<T>): Promise<T> {
     const store = await this.#readyStore()
     return fn(new IdentityService(store, this.#config))
+  }
+
+  async #withOAuth<T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    const identity = new IdentityService(store, this.#config)
+    return fn(new OAuthService(store, this.#config, identity))
   }
 
   async migrate(): Promise<MigrateResult> {

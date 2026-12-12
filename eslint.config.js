@@ -12,6 +12,8 @@ export default tseslint.config(
       sourceType: 'module',
       globals: {
         Request: 'readonly',
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
         console: 'readonly',
         process: 'readonly',
       },

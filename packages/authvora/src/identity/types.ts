@@ -96,6 +96,8 @@ export type AuthvoraEventName =
   | 'password.changed'
   | 'email.verified'
   | 'password.reset_requested'
+  | 'oauth.linked'
+  | 'oauth.unlinked'
 
 export interface AuthvoraEvent {
   schemaVersion: 1
@@ -107,6 +109,7 @@ export interface AuthvoraEvent {
   reason?: string
   fields?: string[]
   email?: string
+  provider?: string
 }
 
 export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset'

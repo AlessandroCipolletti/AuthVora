@@ -12,7 +12,8 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `ACCOUNT_DISABLED` | 403 | Correct password, or a still-valid token, for a disabled, deleted, or blacklisted user |
 | `SESSION_EXPIRED` | 401 | Missing, unsigned, expired, or wrong-use token |
 | `SESSION_REVOKED` | 401 | Logged out, reused after rotation, or otherwise revoked |
-| `LOGIN_METHOD_DISABLED` | 403 | `password` is not in `AUTHVORA_LOGIN_METHODS` |
+| `LOGIN_METHOD_DISABLED` | 403 | The method is not listed, or an OAuth provider is listed without credentials |
+| `LOGIN_METHOD_FEATURE_DISABLED` | 500 | A listed method or second factor requires a feature that is off |
 | `SIGNUP_INVITE_ONLY` | 403 | `signupMode` is `inviteOnly`. Invite acceptance is not implemented yet |
 | `CSRF_FAILED` | 403 | Cookie or `both` mode mutation without `X-Authvora-CSRF` |
 | `JWT_SECRET_MISSING` | 500 | Secret required to mint or read a token |
@@ -28,5 +29,17 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `INVALID_VERIFICATION_TOKEN` | 400 | Confirm token is missing, unknown, expired, or already used |
 | `INVALID_RESET_TOKEN` | 400 | Reset token is missing, unknown, expired, or already used |
 | `EMAIL_SEND_FAILED` | 502 | `sendMail` threw during signup or resend. A throw during password-reset request is not returned; the generic success body is |
+| `OAUTH_STATE_INVALID` | 400 | State is missing, unknown, expired, already used, or for another provider |
+| `OAUTH_CODE_INVALID` | 400 | Exchange code or provider code is missing, unknown, or expired |
+| `OAUTH_CODE_REUSED` | 400 | Exchange code was already used |
+| `OAUTH_REDIRECT_MISMATCH` | 400 | `redirect_uri` is not an exact allowlist match, or the callback echoed a different redirect than the one stored with state |
+| `OPEN_REDIRECT` | 400 | `returnUrl` is not an exact allowlist match |
+| `OAUTH_EMAIL_REQUIRED` | 400 | The provider did not return a usable email. GitHub requires one on every login |
+| `OAUTH_EMAIL_IN_USE` | 409 | The email belongs to a user and the provider subject is new |
+| `OAUTH_IDENTITY_IN_USE` | 409 | That provider subject is already linked to another user |
+| `OAUTH_TOKEN_INVALID` | 401 | ID token or Facebook token check failed |
+| `OAUTH_DENIED` | 400 | The provider returned an error on the callback |
+| `OAUTH_PROVIDER_UNAVAILABLE` | 502 | The provider request failed. The response does not include the upstream body |
+| `CANNOT_UNLINK_LAST_FACTOR` | 409 | Unlink would remove the only password or OAuth identity |
 
 `authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.

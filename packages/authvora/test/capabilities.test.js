@@ -6,6 +6,10 @@ const ALLOWED = {
   core: ['identity.test.js'],
   'email-verification': ['email-verification.test.js'],
   'password-reset': ['password-reset.test.js'],
+  'oauth-google': ['oauth.test.js'],
+  'oauth-facebook': ['oauth.test.js'],
+  'oauth-github': ['oauth.test.js'],
+  'oauth-apple': ['oauth.test.js'],
 }
 
 test('tested capabilities match the allowlist and the agent copy', () => {

@@ -7,6 +7,10 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createAuthvora } from 'authvora/server'
 
+for (const key of Object.keys(process.env)) {
+  if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP)_/.test(key)) delete process.env[key]
+}
+
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const coreTables = [
   'authvora_schema_migrations',
@@ -26,6 +30,7 @@ function open(overrides = {}) {
     mode: 'test',
     loginMethods: ['password'],
     secondFactors: [],
+    oauth: {},
     ...overrides,
   })
 }
@@ -38,6 +43,9 @@ function cliEnv(databaseUrl) {
   env.AUTHVORA_LOGIN_METHODS = 'password'
   env.AUTHVORA_SECOND_FACTORS = ''
   env.AUTHVORA_MODE = 'test'
+  for (const key of Object.keys(env)) {
+    if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP)_/.test(key)) delete env[key]
+  }
   env.AUTHVORA_JWT_SECRET = ''
   return env
 }
@@ -84,7 +92,7 @@ test('sqlite memory migrate is idempotent and skips optional tables', async () =
     const oauth = first.features.find((feature) => feature.feature === 'oauth-google')
     const core = first.features.find((feature) => feature.feature === 'core')
     assert.equal(core.version, 1)
-    assert.equal(oauth.version, 0)
+    assert.equal(oauth.version, 1)
     assert.equal(oauth.applied, true)
 
     const second = await auth.migrate()
@@ -96,7 +104,10 @@ test('sqlite memory migrate is idempotent and skips optional tables', async () =
     assert.equal(doctor.ok, true)
     assert.deepEqual(doctor.missingTables, [])
     for (const table of coreTables) assert.ok(doctor.presentTables.includes(table), table)
-    assert.equal(doctor.presentTables.includes('authvora_oauth_identities'), false)
+    assert.equal(doctor.presentTables.includes('authvora_oauth_identities'), true)
+    assert.equal(doctor.presentTables.includes('authvora_oauth_states'), true)
+    assert.equal(doctor.presentTables.includes('authvora_oauth_exchange_codes'), true)
+    assert.ok(doctor.warnings.includes('OAUTH_METHOD_UNLISTED'))
   } finally {
     await auth.close()
   }

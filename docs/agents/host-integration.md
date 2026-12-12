@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, and password reset are implemented. OAuth, passkeys, TOTP, tenancy, and MCP are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md).
+Password signup, login, email verification, password reset, and Google, Facebook, GitHub, and Apple sign-in are implemented. Passkeys, TOTP, tenancy, and MCP are not. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -31,7 +31,7 @@ Give the handler to the host's HTTP server as `(request: Request) => Promise<Res
 | Mode | How the client authenticates | Cookies | CSRF |
 | --- | --- | --- | --- |
 | `bearer` | `Authorization: Bearer` or a JSON token field | None | Off |
-| `cookie` | HttpOnly cookies | Access and refresh | `X-Authvora-CSRF` on every mutating `/v1` route |
+| `cookie` | HttpOnly cookies | Access and refresh | `X-Authvora-CSRF` on mutating `/v1` routes, except `POST /v1/oauth/:provider/callback` |
 | `both` | Bearer when `Authorization` is set, otherwise cookies | Set on signup, login, and refresh | Same header, except requests that already send `Authorization` |
 
 Cookie flags are HttpOnly and `SameSite=Lax`. `Secure` is set for `https:` requests, for `X-Forwarded-Proto: https`, when `cookies.secure` or the handler `secure` option is true, and whenever `SameSite` is `None`. `SameSite=Strict` is `cookies.sameSite: 'Strict'`.
@@ -104,4 +104,5 @@ The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. 
 - Do not log `AUTHVORA_JWT_SECRET`, refresh tokens, or passwords. `redactConfig` reports only `hasJwtSecret`.
 - Do not treat `emailVerifiedAt: null` as a bug when `email-verification` is off. When it is on, null means the address is not confirmed yet.
 - Do not hand-roll email verification or password reset. Both are `tested`.
-- Do not enable OAuth, tenancy, MFA, or MCP from this page. They are not `tested`.
+- Do not hand-roll Google, Facebook, GitHub, or Apple sign-in. Those features are `tested`.
+- Do not enable passkeys, TOTP, tenancy, or MCP from this page. They are not `tested`.

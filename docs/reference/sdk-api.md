@@ -1,8 +1,8 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. Password sessions, email verification, and password reset are the methods below. OAuth, passkeys, TOTP, tenancy, and MCP are not part of this surface yet.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, and Google, Facebook, GitHub, and Apple sign-in are the methods below. Passkeys, TOTP, tenancy, and MCP are not part of this surface yet.
 
-`createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes.
+`createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport.
 
 Call `migrate()` before signup. `autoMigrate` defaults to false.
 
@@ -90,6 +90,36 @@ Returns `{ message }`. The message does not depend on whether the account exists
 
 Returns `{ ok: true }`. Replaces the password and revokes every session for that user.
 
+## `loginMethods`
+
+### `loginMethods.get()`
+
+Returns `{ methods, secondFactors, totpPolicy, oauth }`. See [Login methods](../agents/login-methods.md).
+
+## `oauth`
+
+Present on every instance. Authorize, callback, and exchange throw `LOGIN_METHOD_DISABLED` until the provider is listed and configured. Unlink throws `FEATURE_DISABLED` until that provider's feature is on. See [OAuth](../agents/oauth.md).
+
+### `oauth.status(provider)`
+
+Returns `{ provider, enabled, configured }`. An unknown provider is `NOT_FOUND`.
+
+### `oauth.authorize(provider, input?)`
+
+`input` may set `redirectUri`, `returnUrl`, `acceptedTermsAndPrivacy`, and `linkAccessToken`. Returns `{ authorizationUrl }`.
+
+### `oauth.callback(provider, input?)`
+
+`input` may set `code`, `state`, `error`, `user` (Apple form JSON), and `redirectUri`. An echoed `redirectUri` must match the value stored with state. Returns `{ type: 'json', body }` or `{ type: 'redirect', location }`.
+
+### `oauth.exchange(provider, code, context?)`
+
+Consumes the one-time code and returns an issued session. `amr` is `oauth` and the provider id.
+
+### `oauth.unlink(provider, accessToken, context?)`
+
+Returns `{ ok: true }` when another factor remains.
+
 ## Issued session
 
 ```ts
@@ -111,4 +141,4 @@ Returns `{ ok: true }`. Replaces the password and revokes every session for that
 
 From `authvora/http`. Returns `(request: Request) => Promise<Response>`. See [REST API](rest-api.md) and [Host integration](../agents/host-integration.md).
 
-`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret.
+`transport()` on the AuthVora instance returns the non-secret cookie and TTL settings the handler uses. `redactedConfig()` never includes the JWT secret, OAuth client secrets, or the Apple private key.

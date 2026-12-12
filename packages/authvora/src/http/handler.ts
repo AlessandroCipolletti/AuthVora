@@ -1,6 +1,7 @@
 import { AuthvoraError, isAuthvoraError } from '../errors.js'
 import { readCookie, serializeCookie, type CookieAttributes } from '../identity/cookies.js'
 import type { IssuedSession, RequestContext, UpdateProfileInput } from '../identity/types.js'
+import { isOAuthProviderId, type OAuthCallbackResult } from '../oauth/types.js'
 import { Authvora, type SessionTransport } from '../server/authvora.js'
 
 export interface AuthvoraHandlerOptions {
@@ -34,9 +35,11 @@ export function createAuthvoraHandler(options?: AuthvoraHandlerOptions): (reques
     try {
       const url = new URL(request.url)
       const path = base && url.pathname.startsWith(base) ? url.pathname.slice(base.length) || '/' : url.pathname
-      const body = await readBody(request)
+      const body = await readBody(request, path)
       return await route(options, authvora, request, path, body)
     } catch (error) {
+      const location = redirectLocation(error)
+      if (location) return redirect(location)
       return errorResponse(error)
     }
   }
@@ -49,6 +52,9 @@ async function route(
   path: string,
   body: unknown,
 ): Promise<Response> {
+  if (path === '/v1/login-methods' || path.startsWith('/v1/oauth/')) {
+    return oauthHttp(options, authvora, request, path, body)
+  }
   const expected = ROUTES[path]
   if (!expected) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
   if (request.method.toUpperCase() !== expected) return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
@@ -251,10 +257,123 @@ function labelOf(value: string | null): string | null {
   return trimmed || null
 }
 
-async function readBody(request: Request): Promise<unknown> {
+async function oauthHttp(
+  options: AuthvoraHandlerOptions,
+  authvora: Authvora,
+  request: Request,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  const method = request.method.toUpperCase()
+  if (path === '/v1/login-methods') {
+    if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(authvora.loginMethods.get(), 200)
+  }
+  const match = /^\/v1\/oauth\/([a-z0-9_-]+)(?:\/([a-z]+))?$/.exec(path)
+  if (!match) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+  const provider = match[1] ?? ''
+  const action = match[2]
+  if (!isOAuthProviderId(provider)) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+  const transport = authvora.transport()
+  if (!oauthCsrfExempt(method, action)) assertCsrf(request, options, transport)
+  const context = requestContext(request)
+  if (!action) {
+    if (method !== 'DELETE') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    const token = accessToken(request, body, transport)
+    if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+    return json(await authvora.oauth.unlink(provider, token, context), 200)
+  }
+  if (action === 'status') {
+    if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(authvora.oauth.status(provider), 200)
+  }
+  if (action === 'authorize') {
+    if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    const query = new URL(request.url).searchParams
+    const token = accessToken(request, body, transport)
+    const started = await authvora.oauth.authorize(provider, {
+      redirectUri: query.get('redirect_uri') ?? undefined,
+      returnUrl: query.get('returnUrl') ?? undefined,
+      acceptedTermsAndPrivacy: query.get('acceptedTermsAndPrivacy') === 'true',
+      linkAccessToken: token || undefined,
+      context,
+    })
+    return redirect(started.authorizationUrl)
+  }
+  if (action === 'callback') {
+    if (method !== 'GET' && method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    const query = new URL(request.url).searchParams
+    const data = recordLoose(body)
+    const pick = (name: string): string | undefined => {
+      const fromBody = data[name]
+      if (typeof fromBody === 'string' && fromBody.length > 0) return fromBody
+      return query.get(name) ?? undefined
+    }
+    const result = await authvora.oauth.callback(provider, {
+      code: pick('code'),
+      state: pick('state'),
+      error: pick('error'),
+      user: pick('user'),
+      redirectUri: pick('redirect_uri'),
+      context,
+    })
+    return callbackResponse(result)
+  }
+  if (action === 'exchange') {
+    if (method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    const session = await authvora.oauth.exchange(provider, field(body, 'code'), context)
+    const shaped = presentSession(session, request, options, transport)
+    return json(shaped.body, 200, shaped.cookies)
+  }
+  return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
+}
+
+function oauthCsrfExempt(method: string, action: string | undefined): boolean {
+  if (method === 'GET' || method === 'HEAD') return true
+  return method === 'POST' && action === 'callback'
+}
+
+function callbackResponse(result: OAuthCallbackResult): Response {
+  if (result.type === 'redirect') return redirect(result.location)
+  return json(result.body, 200)
+}
+
+function redirect(location: string): Response {
+  return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } })
+}
+
+function redirectLocation(error: unknown): string | undefined {
+  if (!isAuthvoraError(error)) return undefined
+  const location = error.details.redirectLocation
+  if (typeof location !== 'string') return undefined
+  try {
+    const url = new URL(location)
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return undefined
+    return location
+  } catch {
+    return undefined
+  }
+}
+
+function recordLoose(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return {}
+  return body as Record<string, unknown>
+}
+
+async function readBody(request: Request, path: string): Promise<unknown> {
   if (request.method === 'GET' || request.method === 'HEAD') return undefined
   const text = await request.text()
+  if (text.length > 20_000) throw new AuthvoraError('INVALID_INPUT', 'Request body is too large.')
   if (!text.trim()) return {}
+  const type = request.headers.get('content-type') ?? ''
+  if (type.includes('application/x-www-form-urlencoded') && /^\/v1\/oauth\/[^/]+\/callback$/.test(path)) {
+    const params = new URLSearchParams(text)
+    const form: Record<string, string> = {}
+    for (const [key, value] of params) {
+      if (form[key] === undefined) form[key] = value
+    }
+    return form
+  }
   try {
     return JSON.parse(text) as unknown
   } catch {

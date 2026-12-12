@@ -1,7 +1,9 @@
 import { redactConfig, jwtSecretProblem, type ResolvedConfig } from '../config.js'
 import { sanitizeDbError } from '../errors.js'
 import { CORE_FEATURE } from '../features/registry.js'
-import { readMigrationStatus, readTableNames } from '../storage/migrations.js'
+import { oauthConfigChecks } from '../oauth/checks.js'
+import { readMigrationStatus, readTableNames, baselineSql, expectedBaselineVersion } from '../storage/migrations.js'
+import { listCreatedTables } from '../storage/schema.js'
 import type { AuthvoraStore } from '../storage/store.js'
 
 export interface DoctorCheck {
@@ -89,7 +91,12 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
 
   const presentTables = await readTableNames(store.db)
   const present = new Set(presentTables)
-  const missingTables = CORE_FEATURE.tables.filter((table) => !present.has(table))
+  const requiredTables = new Set<string>(CORE_FEATURE.tables)
+  for (const feature of config.features) {
+    if (expectedBaselineVersion(feature) === 0) continue
+    for (const table of listCreatedTables(baselineSql(feature, 'sqlite'))) requiredTables.add(table)
+  }
+  const missingTables = [...requiredTables].filter((table) => !present.has(table))
   const status = await readMigrationStatus(store.db, config.features)
   const migrationsOk = status.migrated && missingTables.length === 0
   const pendingDetail = status.pending.length > 0 ? status.pending.join(', ') : missingTables.join(', ')
@@ -102,6 +109,7 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
   })
 
   if (config.mode === 'development') checks.push(...developmentMailChecks(config))
+  checks.push(...oauthConfigChecks(config))
 
   if (config.mode !== 'test') {
     const problem = jwtSecretProblem(config.jwtSecret)

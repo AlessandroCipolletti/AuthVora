@@ -1,11 +1,19 @@
 import { createHash } from 'node:crypto'
-import { CORE_FEATURE, FEATURE_IDS, type FeatureId } from '../features/registry.js'
+import { CORE_FEATURE, FEATURES, FEATURE_IDS, type FeatureId } from '../features/registry.js'
 import type { SqlDriver } from './driver.js'
-import { coreSchemaSql, listCreatedTables } from './schema.js'
+import { coreSchemaSql, listCreatedTables, oauthSchemaSql } from './schema.js'
 import type { AuthvoraStore } from './store.js'
 import { isAuthvoraTable, rowText } from './sql.js'
 
-const BASELINE_VERSIONS: Record<string, number> = { core: 1 }
+const OAUTH_FEATURES = ['oauth-google', 'oauth-facebook', 'oauth-github', 'oauth-apple'] as const
+
+const BASELINE_VERSIONS: Record<string, number> = {
+  core: 1,
+  'oauth-google': 1,
+  'oauth-facebook': 1,
+  'oauth-github': 1,
+  'oauth-apple': 1,
+}
 
 export interface FeatureMigrationState {
   feature: string
@@ -26,6 +34,7 @@ export function expectedBaselineVersion(feature: string): number {
 
 export function baselineSql(feature: string, dialect: SqlDriver['dialect']): string {
   if (feature === 'core') return coreSchemaSql(dialect)
+  if ((OAUTH_FEATURES as readonly string[]).includes(feature)) return oauthSchemaSql(dialect)
   return ''
 }
 
@@ -40,6 +49,13 @@ function assertBaselines(): void {
     const sql = baselineSql(id, 'sqlite').trim()
     if (version > 0 && sql.length === 0) throw new Error(`Feature ${id} has a baseline version but no SQL`)
     if (version === 0 && sql.length > 0) throw new Error(`Feature ${id} has SQL but baseline version 0`)
+  }
+  for (const id of OAUTH_FEATURES) {
+    const created = listCreatedTables(baselineSql(id, 'sqlite'))
+    const expected = [...FEATURES[id].tables]
+    if (created.join('\n') !== expected.join('\n')) {
+      throw new Error(`OAuth SQL tables do not match the registry for ${id}.\nSQL: ${created.join(', ')}\nRegistry: ${expected.join(', ')}`)
+    }
   }
 }
 
