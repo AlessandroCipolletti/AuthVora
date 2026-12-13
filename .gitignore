@@ -2,8 +2,10 @@ node_modules
 dist
 *.tsbuildinfo
 .DS_Store
+.env.release.local
 .env
 .env.*
+!.env.release.local.example
 coverage
 *.sqlite
 *.sqlite-journal

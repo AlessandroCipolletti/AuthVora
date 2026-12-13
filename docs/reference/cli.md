@@ -1,6 +1,6 @@
 # CLI
 
-`authvora` reads `AUTHVORA_*` from the environment. `--features` replaces `AUTHVORA_FEATURES` for that command. Output is JSON except `--help`. `--json` is accepted and does not change the shape.
+`authvora` reads `AUTHVORA_*` from the environment. `--features` replaces `AUTHVORA_FEATURES` for that command. Output is JSON except `--help`. `--help` prints `AUTHVORA_VERSION`. `--json` is accepted and does not change the shape.
 
 ```text
 authvora inspect|init|doctor|manifest|features list|features enable|features disable|migrate|migrate status|import users|import tenants|import members|webhooks deliver

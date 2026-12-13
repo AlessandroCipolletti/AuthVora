@@ -1,4 +1,5 @@
 import { AuthvoraError } from '../errors.js'
+import { AUTHVORA_VERSION } from '../version.js'
 
 const SCOPE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._/-]{0,63}$/
 
@@ -13,6 +14,7 @@ export interface McpAuthorizationServerMetadata {
   code_challenge_methods_supported: ['S256']
   token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post']
   scopes_supported: string[]
+  authvora_version: string
 }
 
 export function parseScopeList(value: string | readonly string[] | undefined, code: 'INVALID_CONFIG' | 'INVALID_INPUT'): string[] {
@@ -136,6 +138,7 @@ export function authorizationServerMetadata(issuer: string, scopes: readonly str
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
     scopes_supported: [...scopes],
+    authvora_version: AUTHVORA_VERSION,
   }
 }
 

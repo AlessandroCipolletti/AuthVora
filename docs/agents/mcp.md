@@ -15,9 +15,9 @@ Redis is not required. Clients, authorization sessions, and refresh tokens live 
 | `POST` | `/mcp/oauth/token` | 200 token response |
 | `POST` | `/mcp/oauth/revoke` | 200 `{}` |
 
-When the feature is off, discovery and `/mcp/oauth/*` return `FEATURE_DISABLED` (404). Register, token, and revoke do not require `X-Authvora-CSRF`. They accept JSON and `application/x-www-form-urlencoded`. A form `redirect_uris` value may be one URI or a JSON array. Authorize and continue are `GET`. They use the browser session (cookie or bearer) and do not mint that session.
+Discovery JSON includes `authvora_version`, the same value as `AUTHVORA_VERSION`. When the feature is off, discovery and `/mcp/oauth/*` return `FEATURE_DISABLED` (404). Register, token, and revoke do not require `X-Authvora-CSRF`. They accept JSON and `application/x-www-form-urlencoded`. A form `redirect_uris` value may be one URI or a JSON array. Authorize and continue are `GET`. They use the browser session (cookie or bearer) and do not mint that session.
 
-`authvora/mcp` exports `createPkce`, `pkceChallenge`, `authorizationServerMetadata`, `mcpAuthorizeUrl`, and `readAuthorizationRedirect`. The recipe `mcp-loopback` uses those helpers against `createAuthvoraHandler`. It does not open a TCP listener.
+`authvora/mcp` exports `AUTHVORA_VERSION`, `createPkce`, `pkceChallenge`, `authorizationServerMetadata`, `mcpAuthorizeUrl`, and `readAuthorizationRedirect`. The recipe `mcp-loopback` uses those helpers against `createAuthvoraHandler`. It does not open a TCP listener.
 
 ## Configuration
 

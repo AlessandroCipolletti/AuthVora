@@ -1,6 +1,6 @@
 # Stability
 
-The public contract is [ADR 0010](../adr/0010-stability-semver.md). The package version today is `0.0.0`. It is not published. From the first `1.0.0`, semantic versioning covers:
+The public contract is [ADR 0010](../adr/0010-stability-semver.md). The package version today is `0.0.0` and is not on npm yet. Maintainers publish with [`pnpm release`](releasing.md). From the first `1.0.0`, semantic versioning covers:
 
 - Public exports and their TypeScript types: `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, `authvora/mcp`
 - HTTP routes, methods, and JSON shapes

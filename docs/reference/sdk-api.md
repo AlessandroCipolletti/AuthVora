@@ -168,9 +168,9 @@ Present on every instance. Calls throw `FEATURE_DISABLED` until `admin-users` is
 
 Present on every instance. Calls throw `FEATURE_DISABLED` until `mcp-oauth` is enabled. See [MCP OAuth](../agents/mcp.md).
 
-`metadata(issuer)` returns the authorization-server discovery document. `register(body)` creates a client. The body uses OAuth snake_case. `authorize({ issuer, accessToken, query })` and `continueAuthorization({ issuer, accessToken, sessionId })` return `{ location }`. `token(body, authorizationHeader?)` returns the token response. `revoke(body, authorizationHeader?)` returns `{}`. `verifyAccess(token)` returns `{ userId, clientId, scopes, expiresAt }` or `null`. A disabled, blacklisted, or deleted user throws `ACCOUNT_DISABLED`. That token is not a browser session. `sessions.verifyAccess` rejects it.
+`metadata(issuer)` returns the authorization-server discovery document, including `authvora_version`. `AUTHVORA_VERSION` is exported from `authvora/server` and `authvora/mcp`. `register(body)` creates a client. The body uses OAuth snake_case. `authorize({ issuer, accessToken, query })` and `continueAuthorization({ issuer, accessToken, sessionId })` return `{ location }`. `token(body, authorizationHeader?)` returns the token response. `revoke(body, authorizationHeader?)` returns `{}`. `verifyAccess(token)` returns `{ userId, clientId, scopes, expiresAt }` or `null`. A disabled, blacklisted, or deleted user throws `ACCOUNT_DISABLED`. That token is not a browser session. `sessions.verifyAccess` rejects it.
 
-Passing `mcp` replaces `AUTHVORA_MCP_*`. `authvora/mcp` exports `createPkce`, `pkceChallenge`, `authorizationServerMetadata`, `mcpAuthorizeUrl`, and `readAuthorizationRedirect`.
+Passing `mcp` replaces `AUTHVORA_MCP_*`. `authvora/mcp` exports `AUTHVORA_VERSION`, `createPkce`, `pkceChallenge`, `authorizationServerMetadata`, `mcpAuthorizeUrl`, and `readAuthorizationRedirect`.
 
 ## `webhooks`
 

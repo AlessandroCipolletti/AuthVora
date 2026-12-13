@@ -1,3 +1,4 @@
+export { AUTHVORA_VERSION } from '../version.js'
 export { Authvora, createAuthvora } from './authvora.js'
 export type { MigrateResult } from './authvora.js'
 export type { DoctorReport } from './doctor.js'

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { createAuthvora } from 'authvora/server'
+import { AUTHVORA_VERSION, createAuthvora } from 'authvora/server'
 import { readManifest } from 'authvora/manifest'
 
 for (const key of Object.keys(process.env)) {
@@ -56,6 +56,7 @@ function tables(file) {
 test('help lists inspect, init, manifest, and webhooks deliver', () => {
   const result = runCli(['--help'], process.env)
   assert.equal(result.status, 0)
+  assert.match(result.stdout, new RegExp(`^authvora ${AUTHVORA_VERSION.replaceAll('.', '\\.')}\\n`))
   assert.match(result.stdout, /authvora inspect/)
   assert.match(result.stdout, /authvora init/)
   assert.match(result.stdout, /authvora manifest/)

@@ -5,6 +5,7 @@ import { readManifest } from '../manifest/index.js'
 import { openAuthvora } from './open.js'
 import type { Authvora } from '../server/authvora.js'
 
+export { AUTHVORA_VERSION } from '../version.js'
 export { disableFeatureCommand, enableFeaturesCommand } from './lifecycle.js'
 export { initCommand, inspectCommand } from './init.js'
 

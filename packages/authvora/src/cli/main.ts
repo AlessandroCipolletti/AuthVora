@@ -1,10 +1,11 @@
 import { commandError, disableFeatureCommand, doctorCommand, enableFeaturesCommand, featuresListCommand, importCommand, initCommand, inspectCommand, manifestCommand, migrateCommand, migrateStatusCommand, webhooksDeliverCommand } from './commands.js'
 import { AuthvoraError } from '../errors.js'
+import { AUTHVORA_VERSION } from '../version.js'
 
 const VALUE_FLAGS = new Set(['--features', '--recipe', '--cwd', '--file'])
 const BOOLEAN_FLAGS = new Set(['--json', '--apply', '--plan', '--force', '--dry-run', '--help', '-h'])
 
-const HELP = `authvora
+const HELP = `authvora ${AUTHVORA_VERSION}
 
 Self-hosted identity and tenancy SDK. Command output is JSON. --help is text.
 

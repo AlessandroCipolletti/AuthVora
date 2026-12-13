@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createPkce, mcpAuthorizeUrl, readAuthorizationRedirect } from 'authvora/mcp'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { AUTHVORA_VERSION, createAuthvora } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
 
 for (const key of Object.keys(process.env)) {
@@ -315,6 +315,7 @@ test('continue hook redirect, allowlist, scopes, and confidential clients', asyn
     assert.equal(metadata.revocation_endpoint, `${ISSUER}/mcp/oauth/revoke`)
     assert.deepEqual(metadata.code_challenge_methods_supported, ['S256'])
     assert.deepEqual(metadata.scopes_supported, ['docs:read', 'docs:write'])
+    assert.equal(metadata.authvora_version, AUTHVORA_VERSION)
 
     const blocked = await handler(
       new Request(`${ISSUER}/mcp/oauth/register`, {

@@ -14,7 +14,7 @@ pnpm run ci
 node packages/authvora/bin/authvora.js --help
 ```
 
-`pnpm run ci` typechecks the package and `examples/`, runs ESLint, runs the package tests, checks branding, runs `pnpm manifest:check`, and runs recipes. GitHub Actions runs the same command on every push and pull request to `main` or `master`. `manifest:check` fails when a `tested` feature has no allowlisted test file, when the two capability files differ, or when `llms.txt` drops a required agent page. The package tests include doctor and `authvora import`.
+`pnpm run ci` typechecks the package and `examples/`, runs ESLint, runs the package tests, runs the release-script tests, checks branding, runs `pnpm manifest:check`, and runs recipes. GitHub Actions runs the same command on every push and pull request to `main` or `master`. `manifest:check` fails when a `tested` feature has no allowlisted test file, when the two capability files differ, or when `llms.txt` drops a required agent page. The package tests include doctor and `authvora import`.
 
 `pnpm run recipes` runs `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `fake-facebook-login`, `fake-github-login`, `fake-apple-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, `webhook-delivery`, and `import-existing`. `admin-search` uses a temporary SQLite file so the host can set `is_admin`. `webhook-delivery` listens on loopback. The others use in-memory SQLite. Optional database drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
 
@@ -29,8 +29,8 @@ node packages/authvora/bin/authvora.js --help
 ## Safety
 
 - Never log secrets, session tokens, password material, OTP codes, TOTP secrets, recovery codes, or webhook signing secrets.
-- Publishing is a maintainer action. Agents must not publish, and must not read or write `.env.release.local`.
+- Publishing is a maintainer action (`pnpm release`, `pnpm release rc`, or an explicit version such as `pnpm release 1.0.0-rc.1`; see [docs/releasing.md](docs/releasing.md)). Agents may run `pnpm release`, `pnpm release rc`, `pnpm release:dry`, or an explicit version only when the user explicitly asks for a release in the current request. Never run them otherwise. Agents must not read or write `.env.release.local` with tools. The release script may load that file.
 
 ## Milestones
 
-Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). Storage, migrate, the feature registry, password sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are in place.
+Shipped behavior is listed in [CHANGELOG.md](CHANGELOG.md). Storage, migrate, the feature registry, password sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are in place. Publishing is a maintainer action (`pnpm release`, `pnpm release rc`, or an explicit version).
