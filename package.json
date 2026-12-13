@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "pnpm --filter ./packages/authvora build",
-    "typecheck": "pnpm --filter ./packages/authvora build && tsc -p tsconfig.json --noEmit",
+    "typecheck": "pnpm --filter ./packages/authvora build && tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "pnpm --filter ./packages/authvora test",
     "check:branding": "node scripts/check-branding.js",

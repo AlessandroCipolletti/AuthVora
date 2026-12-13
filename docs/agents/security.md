@@ -2,7 +2,7 @@
 
 The threat model is [ADR 0021](../../adr/0021-threat-model.md). Password sessions are implemented: ids-only HS256 tokens, hashed storage, refresh rotation, and HttpOnly cookies. Google, Facebook, GitHub, and Apple sign-in are implemented: provider and subject storage, database state, PKCE, and exact redirect allowlists. Passkeys bind the ceremony to the configured RP id and origin. TOTP secrets are AES-256-GCM under `AUTHVORA_TOTP_PEPPER`, and recovery codes, email OTP codes, and invite tokens are SHA-256 hashes. MCP client secrets, authorization codes, and refresh tokens are SHA-256 hashes. This page is the production secret checklist.
 
-`authvora doctor` checks that the database is reachable, that the core migration is applied, and that `AUTHVORA_JWT_SECRET` is present and strong outside test mode. `node:sqlite` is a warning when `better-sqlite3` is not the driver. Doctor output redacts non-sqlite database URLs and never includes the JWT secret. See [Doctor](doctor.md).
+`authvora doctor` checks that the database is reachable, that the core migration is applied, and that `AUTHVORA_JWT_SECRET` is present and strong outside test mode. `node:sqlite` is a warning when `better-sqlite3` is not the driver. Doctor output redacts postgres and mysql URLs, redacts any database URL that includes a user or password, and never includes the JWT secret. See [Doctor](doctor.md).
 
 ## Production secrets
 

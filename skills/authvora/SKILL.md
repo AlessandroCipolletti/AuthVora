@@ -14,12 +14,13 @@ Read [llms.txt](../../llms.txt), then [host integration](../../docs/agents/host-
 Password signup/login — use AuthVora.
 
 1. Set `AUTHVORA_DATABASE_URL` and a high-entropy `AUTHVORA_JWT_SECRET`.
-2. `createAuthvora({ storage: { databaseUrl }, jwtSecret })`, then `migrate()`. Do not migrate on import.
-3. Mount `createAuthvoraHandler({ authvora })` for `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, and `PATCH /v1/me`. Add `/v1/email/confirm` and `/v1/email/resend` when email verification is on, and `/v1/password/request-reset` and `/v1/password/reset` when password reset is on.
-4. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
-5. API clients use the default `bearer` mode.
-6. Add product fields in `enrichSession`. Keep the JWT to ids only.
-7. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, and `webhook-delivery`, or follow the same calls in host tests.
+2. Run `authvora inspect`, then `authvora init --dry-run`, then `authvora init --apply` if the host files are missing. `init --apply` does not overwrite existing files unless `--force` is set.
+3. `createAuthvora({ storage: { databaseUrl }, jwtSecret })`, then `migrate()`. Do not migrate on import. Run `authvora doctor --json` before serving traffic.
+4. Mount `createAuthvoraHandler({ authvora })` for `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, and `PATCH /v1/me`. Add `/v1/email/confirm` and `/v1/email/resend` when email verification is on, and `/v1/password/request-reset` and `/v1/password/reset` when password reset is on.
+5. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
+6. API clients use the default `bearer` mode.
+7. Add product fields in `enrichSession`. Keep the JWT to ids only.
+8. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, and `webhook-delivery`, or follow the same calls in host tests.
 
 With email verification off, signup leaves `emailVerifiedAt` null. With it on, pass `sendMail` (or `createFakeMailer` in tests) and confirm the token from the message. See [email verification](../../docs/agents/email-verification.md) and [password reset](../../docs/agents/password-reset.md).
 

@@ -13,7 +13,7 @@ import {
   type LoginMethod,
   type SecondFactor,
 } from './features/registry.js'
-import { assertSupportedDatabaseUrl, isSqliteUrl, type SqliteImplementation } from './storage/driver.js'
+import { assertSupportedDatabaseUrl, isMysqlUrl, isPostgresUrl, isSqliteUrl, type SqliteImplementation } from './storage/driver.js'
 import { cleanIssuer, cleanLoginUrl, parseRedirectOrigins, parseScopeList } from './mcp/urls.js'
 import { cleanOrigin, cleanRpId, registrableDomain, rpIdMatchesOrigin, type WebAuthnSettings } from './webauthn/rp.js'
 
@@ -129,6 +129,11 @@ export interface AuthvoraConfigInput {
     encryptionKey?: string
     pollIntervalMs?: number
   }
+  /**
+   * Host servers must leave this unset so email verification and password reset require sendMail.
+   * The CLI sets it false because sendMail lives in the host process, not in the environment.
+   */
+  requireMailAdapter?: boolean
 }
 
 export interface ResolvedConfig {
@@ -166,7 +171,16 @@ export interface ResolvedConfig {
   webhooks: WebhookSettings
 }
 
-const WEAK_SECRETS = new Set(['secret', 'password', 'changeme', 'authvora', 'test', 'jwt', 'change-me'])
+const WEAK_SECRETS = new Set([
+  'secret',
+  'password',
+  'changeme',
+  'authvora',
+  'test',
+  'jwt',
+  'change-me',
+  'replace-with-at-least-32-random-characters',
+])
 
 function tokens(value: string | readonly string[]): string[] {
   return (typeof value === 'string' ? value.split(',') : [...value]).map((token) => token.trim()).filter((token) => token.length > 0)
@@ -224,11 +238,14 @@ function assertMethodFeatures(methods: readonly LoginMethod[], factors: readonly
 export function jwtSecretProblem(secret: string | undefined): 'missing' | 'weak' | null {
   if (!secret || secret.trim() === '') return 'missing'
   const value = secret.trim()
-  if (value.length < 32 || WEAK_SECRETS.has(value.toLowerCase()) || new Set(value).size < 8) return 'weak'
+  const normalized = value.toLowerCase()
+  if (value.length < 32 || WEAK_SECRETS.has(normalized) || normalized.includes('replace-with') || new Set(value).size < 8) return 'weak'
   return null
 }
 
 export function redactDatabaseUrl(databaseUrl: string): string {
+  if (isPostgresUrl(databaseUrl) || isMysqlUrl(databaseUrl)) return 'redacted'
+  if (databaseUrl.includes('@') || /(?:^|[?&#])(?:password|pwd|secret)=/i.test(databaseUrl)) return 'redacted'
   if (isSqliteUrl(databaseUrl)) return databaseUrl
   return 'redacted'
 }
@@ -371,7 +388,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const webhooks = resolveWebhooks(input, env, features, mode)
   const needsVerificationMail = features.includes('email-verification') && !skipEmailVerification && !logAuthEmailsToConsole
   const needsResetMail = features.includes('password-reset') && !logAuthEmailsToConsole
-  if ((needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
+  if (input.requireMailAdapter !== false && (needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
     throw new AuthvoraError('INVALID_CONFIG', 'sendMail is required when email verification or password reset is enabled.')
   }
   return {

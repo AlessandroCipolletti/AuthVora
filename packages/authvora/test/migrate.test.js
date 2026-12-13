@@ -244,9 +244,13 @@ test('cli migrate status and doctor on a sqlite file', () => {
     assert.equal(list.status, 0, list.stdout)
     const catalog = JSON.parse(list.stdout)
     assert.equal(catalog.core.alwaysOn, true)
-    const enable = runCli(['features', 'enable', 'tenancy'], env)
-    assert.equal(enable.status, 1)
-    assert.equal(JSON.parse(enable.stdout).code, 'NOT_IMPLEMENTED')
+    const enable = runCli(['features', 'enable', 'tenancy', '--plan'], env)
+    assert.equal(enable.status, 0, enable.stdout + enable.stderr)
+    const plan = JSON.parse(enable.stdout)
+    assert.equal(plan.apply, false)
+    assert.equal(plan.action, 'enable')
+    assert.equal(plan.changesDatabase, false)
+    assert.ok(plan.tables.includes('authvora_tenants'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

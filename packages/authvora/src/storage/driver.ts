@@ -23,16 +23,17 @@ export function sqlitePath(databaseUrl: string): string {
   return databaseUrl
 }
 
-export function isSqliteUrl(databaseUrl: string): boolean {
-  return databaseUrl === ':memory:' || databaseUrl.startsWith('sqlite:') || databaseUrl.startsWith('file:') || databaseUrl.endsWith('.sqlite')
-}
-
 export function isMysqlUrl(databaseUrl: string): boolean {
   return databaseUrl.startsWith('mysql://') || databaseUrl.startsWith('mariadb://')
 }
 
 export function isPostgresUrl(databaseUrl: string): boolean {
   return databaseUrl.startsWith('postgres://') || databaseUrl.startsWith('postgresql://')
+}
+
+export function isSqliteUrl(databaseUrl: string): boolean {
+  if (isPostgresUrl(databaseUrl) || isMysqlUrl(databaseUrl)) return false
+  return databaseUrl === ':memory:' || databaseUrl.startsWith('sqlite:') || databaseUrl.startsWith('file:') || databaseUrl.endsWith('.sqlite')
 }
 
 export function mysqlConnectionUrl(databaseUrl: string): string {

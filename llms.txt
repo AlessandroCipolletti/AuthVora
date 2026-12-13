@@ -27,6 +27,15 @@ Implementation is in progress. Architecture is locked in `adr/`. Password signup
 - [Features](docs/features.md) — password sessions, email, OAuth, passkeys, TOTP, email OTP, tenancy, API keys, lifecycle, admin search, login abuse, MCP OAuth, and webhooks are tested
 - [Storage and migrations](docs/guides/storage-and-migrations.md)
 - [Doctor](docs/agents/doctor.md)
+- [CLI](docs/reference/cli.md) — inspect, init, doctor, manifest, features, migrate, webhooks deliver
+- [Decision guide](docs/agents/decision-guide.md)
+- [Production checklist](docs/agents/production-checklist.md)
+- [Troubleshooting](docs/agents/troubleshooting.md)
+- [Compatibility](docs/compatibility.md) — Node, databases, Express, Nest, Next
+- [node:http example](examples/node-sqlite/README.md)
+- [Express example](examples/express-minimal/README.md)
+- [Nest example](examples/nestjs-minimal/README.md)
+- [Next.js App Router example](examples/next-app-router/README.md)
 - [Security](docs/agents/security.md) — [ADR 0021](adr/0021-threat-model.md)
 - [SDK API](docs/reference/sdk-api.md)
 - [REST API](docs/reference/rest-api.md)

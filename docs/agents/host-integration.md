@@ -122,6 +122,12 @@ Config on `createAuthvora` wins over the environment.
 
 The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
 
+## CLI
+
+`authvora inspect` reports the package manager and framework, and whether Payvora or Filevora is installed. It does not print secrets. `authvora init --dry-run` prints the file plan. `authvora init --apply` writes `authvora.host.example.ts`, `.env.authvora.example`, and `README.authvora.md`, and does not overwrite them unless `--force` is set. The sample JWT secret is weak. `authvora doctor --json` checks the database, JWT secret, login methods, mail adapter, WebAuthn, and webhooks. `authvora manifest --json` prints capabilities. `--features` replaces `AUTHVORA_FEATURES` for that command. `features enable <id> --plan` lists tables and routes. `--apply` migrates. `features disable --apply` is rejected and does not drop tables.
+
+Copy a mount from `examples/node-sqlite`, `examples/express-minimal`, `examples/nestjs-minimal`, or `examples/next-app-router`. The command reference is [CLI](../reference/cli.md).
+
 ## Stop
 
 - Do not hand-roll JWT sessions, password hashing, or cookie auth for this host.

@@ -1,34 +1,11 @@
-import { AuthvoraError, isAuthvoraError, redactMessage } from '../errors.js'
+import { isAuthvoraError, redactMessage } from '../errors.js'
 import { featureListReport } from '../features/list.js'
-import type { SqliteImplementation } from '../storage/driver.js'
-import { createAuthvora, type Authvora } from '../server/authvora.js'
+import { readManifest } from '../manifest/index.js'
+import { openAuthvora } from './open.js'
+import type { Authvora } from '../server/authvora.js'
 
-function requireDatabaseUrl(env: NodeJS.ProcessEnv): string {
-  const url = env.AUTHVORA_DATABASE_URL?.trim()
-  if (!url) throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_DATABASE_URL is required.')
-  return url
-}
-
-function sqliteFrom(env: NodeJS.ProcessEnv): SqliteImplementation | undefined {
-  const raw = env.AUTHVORA_SQLITE
-  if (!raw) return undefined
-  if (raw === 'better-sqlite3' || raw === 'node:sqlite') return raw
-  throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_SQLITE must be better-sqlite3 or node:sqlite.')
-}
-
-function featuresFrom(env: NodeJS.ProcessEnv, flag?: string): string | readonly string[] {
-  if (flag !== undefined) return flag
-  if (env.AUTHVORA_FEATURES && env.AUTHVORA_FEATURES.trim()) return env.AUTHVORA_FEATURES
-  return []
-}
-
-function openAuthvora(env: NodeJS.ProcessEnv, featuresFlag?: string): Authvora {
-  return createAuthvora({
-    storage: { databaseUrl: requireDatabaseUrl(env), sqlite: sqliteFrom(env) },
-    features: featuresFrom(env, featuresFlag),
-    featureEnv: null,
-  })
-}
+export { disableFeatureCommand, enableFeaturesCommand } from './lifecycle.js'
+export { initCommand, inspectCommand } from './init.js'
 
 async function withAuth<T>(env: NodeJS.ProcessEnv, featuresFlag: string | undefined, fn: (auth: Authvora) => Promise<T>): Promise<T> {
   const auth = openAuthvora(env, featuresFlag)
@@ -57,6 +34,10 @@ export async function doctorCommand(env: NodeJS.ProcessEnv, featuresFlag?: strin
 
 export async function webhooksDeliverCommand(env: NodeJS.ProcessEnv, featuresFlag?: string) {
   return withAuth(env, featuresFlag, (auth) => auth.webhooks.deliverDue())
+}
+
+export function manifestCommand() {
+  return readManifest()
 }
 
 export function commandError(error: unknown): { code: string; message: string; details?: Record<string, unknown> } {

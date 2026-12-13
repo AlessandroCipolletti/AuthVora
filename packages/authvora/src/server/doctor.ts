@@ -26,6 +26,39 @@ export interface DoctorReport {
   config: Record<string, unknown> | null
 }
 
+function mailAdapterChecks(config: ResolvedConfig): DoctorCheck[] {
+  const needsMail = config.features.includes('email-verification')
+    || config.features.includes('password-reset')
+    || config.features.includes('email-otp')
+    || config.loginMethods.includes('email_otp')
+  if (!needsMail) return []
+  if (typeof config.hooks.sendMail === 'function') {
+    return [{
+      id: 'mail-adapter',
+      ok: true,
+      severity: 'error',
+      code: 'MAIL_ADAPTER_READY',
+      detail: 'sendMail is configured.',
+    }]
+  }
+  if (config.logAuthEmailsToConsole) {
+    return [{
+      id: 'mail-adapter',
+      ok: false,
+      severity: 'warning',
+      code: 'MAIL_ADAPTER_CONSOLE',
+      detail: 'Auth mail is printed to the console. Pass sendMail before production.',
+    }]
+  }
+  return [{
+    id: 'mail-adapter',
+    ok: false,
+    severity: 'warning',
+    code: 'MAIL_ADAPTER_MISSING',
+    detail: 'sendMail is not configured. The CLI cannot see a host hook. Pass sendMail to createAuthvora before serving verification, reset, or email OTP.',
+  }]
+}
+
 function developmentMailChecks(config: ResolvedConfig): DoctorCheck[] {
   const checks: DoctorCheck[] = []
   if (config.logAuthEmailsToConsole) {
@@ -112,6 +145,7 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
   if (config.mode === 'development') checks.push(...developmentMailChecks(config))
   checks.push(...oauthConfigChecks(config))
   checks.push(...factorConfigChecks(config))
+  checks.push(...mailAdapterChecks(config))
 
   if (config.mode !== 'test' && config.features.includes('webhooks')) {
     const problem = jwtSecretProblem(config.webhooks.encryptionKey)
