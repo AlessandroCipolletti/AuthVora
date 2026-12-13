@@ -27,6 +27,6 @@ Hosts and coding agents need a small, stable import surface. Framework adapters 
 ## Consequences
 
 - A host that wants Express, NestJS, or Next.js mounts `createAuthvoraHandler` itself. Recipes document that wiring. They are not a second published API.
-- Until those APIs exist, the scaffold throws `NOT_IMPLEMENTED`. `authvora/server` exports `createAuthvora`. `authvora/http` exports `createAuthvoraHandler`. `authvora/mcp` exports the placeholder `createMcpServer` (not a second stable name; [ADR 0019](0019-mcp-oauth.md) names the helpers). `authvora/types` exports `AUTHVORA_TYPES_VERSION` only until `toPayvoraAuthenticate` lands with the server API. That helper stays a pure function and does not import Payvora.
+- `authvora/server` exports `createAuthvora` and re-exports `toPayvoraAuthenticate`. `authvora/http` exports `createAuthvoraHandler`. `authvora/mcp` exports the helpers named in [ADR 0019](0019-mcp-oauth.md). `authvora/types` exports shared identity and tenancy types, `AUTHVORA_TYPES_VERSION`, and the same pure helper. That helper does not import Payvora.
 - Adding a public export, a table, a route, a webhook, a task, a config key, or an env key happens in the feature registry ([ADR 0006](0006-feature-selection.md)), not in a second list.
 - Internal modules under `src/` are not a support surface. See [ADR 0010](0010-stability-semver.md).

@@ -120,15 +120,43 @@ export class IdentityService {
     }
     const verification = this.#verificationForSignup(draft, now, iso)
     const user: AuthvoraUser = { ...draft, emailVerifiedAt: verification.emailVerifiedAt }
-    const passwordHash = await hashPassword(password, this.config.bcryptCost)
     const stagedInvite = inviteToken ? await prepareInvite(this.tenancy, this.config, hashToken(inviteToken), email, hashToken(inviteToken)) : undefined
     const events: AuthvoraEvent[] = []
     const effects: TenantEffect[] = []
     const outcome: { session?: SessionResult; challenge?: MfaChallenge } = {}
+    let createdUser: AuthvoraUser | undefined = user
+    let countLoginFailure = false
     try {
       await this.repo.transaction(async () => {
         const existing = await this.repo.findUserByEmail(email)
-        if (existing) throw new AuthvoraError('EMAIL_IN_USE', 'An account with that email already exists.')
+        if (existing) {
+          const stored = await this.repo.activePasswordHash(existing.id)
+          const matches = await passwordsMatch(password, stored, this.config.bcryptCost)
+          if (stagedInvite || !this.#canRefreshUnverified(existing)) {
+            throw new AuthvoraError('EMAIL_IN_USE', 'An account with that email already exists.')
+          }
+          const blocked = await this.abuse.blocked('login', email, context.ip)
+          if (blocked.locked) throw accountLocked(blocked)
+          if (!matches) {
+            countLoginFailure = true
+            throw new AuthvoraError('EMAIL_IN_USE', 'An account with that email already exists.')
+          }
+          const sentAt = await this.repo.emailVerificationSentAt(existing.id)
+          const retryAfterSeconds = cooldownRemaining(sentAt, now, this.config.emailVerification.resendCooldownSeconds)
+          if (retryAfterSeconds > 0) {
+            throw new AuthvoraError('RESEND_COOLDOWN', 'Verification email was sent recently.', { retryAfterSeconds })
+          }
+          const token = randomToken()
+          const expiresAt = new Date(now.getTime() + this.config.emailVerification.tokenTtlHours * 3_600_000).toISOString()
+          await this.repo.setEmailVerification(existing.id, hashToken(token), expiresAt, iso)
+          await deliverMail(this.config, this.#mail(existing, 'email_verification', { token, expiresAt }))
+          await this.abuse.clear('login', email)
+          const issued = await this.#issueOrChallenge(existing, context, ['password'], secret, events)
+          outcome.session = issued.session
+          outcome.challenge = issued.challenge
+          createdUser = undefined
+          return
+        }
         await this.repo.insertUser({
           id: user.id,
           email: user.email,
@@ -142,6 +170,7 @@ export class IdentityService {
           verificationSentAt: verification.sentAt,
           createdAt: iso,
         })
+        const passwordHash = await hashPassword(password, this.config.bcryptCost)
         await this.repo.insertActivePassword(user.id, randomUUID(), passwordHash, iso, this.config.passwordHistoryLimit)
         const created = this.#event('user.created', user.id, iso, { email: user.email })
         await this.repo.audit(created, context)
@@ -166,9 +195,13 @@ export class IdentityService {
         if (verification.mail) await deliverMail(this.config, verification.mail)
       })
     } catch (error) {
+      if (countLoginFailure) {
+        const failed = await this.abuse.record('login', email, context.ip)
+        if (failed.locked) throw accountLocked(failed)
+      }
       rethrow(error)
     }
-    return this.#complete(events, outcome.session, outcome.challenge, user, effects)
+    return this.#complete(events, outcome.session, outcome.challenge, createdUser, effects)
   }
 
   async login(input: LoginInput, context: RequestContext = {}): Promise<IssuedSession> {
@@ -848,6 +881,10 @@ export class IdentityService {
       userId,
       ...extra,
     }
+  }
+
+  #canRefreshUnverified(user: AuthvoraUser): boolean {
+    return this.#feature('email-verification') && !this.config.skipEmailVerification && user.emailVerifiedAt === null && accountActive(user)
   }
 
   #verificationForSignup(user: AuthvoraUser, now: Date, iso: string): {

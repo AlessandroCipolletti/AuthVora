@@ -16,7 +16,7 @@ Public signup, login, password reset, and one-time-code endpoints are abused by 
 4. Actions: `login`, `password_reset`, and `otp` (email OTP request and verify, and TOTP verify attempts against a challenge).
 5. Columns: key, action, count, `windowStartedAt`, `lockedUntil`.
 6. Defaults (configurable): a small window of failures (10 failures in 15 minutes per key) sets `lockedUntil`. Login then returns `ACCOUNT_TEMPORARILY_LOCKED` only after the lock is active. Before the lock, and for unknown emails, login returns generic `INVALID_CREDENTIALS`. Reset and OTP request stay generic success so the response does not reveal whether the account exists.
-7. The counter covers password login, password reset requests, email OTP request and verify, and TOTP verify. It does not replace provider rate limits on OAuth.
+7. The counter covers password login, a wrong password on an unverified signup retry, password reset requests, email OTP request and verify, and TOTP verify. A lock blocks that retry, including a matching password. It does not replace provider rate limits on OAuth.
 8. Constant-time comparison still applies to the secret being checked. The counter runs even when the compare fails.
 9. Locks expire on their own. There is no public "unlock my IP" API in v1.
 

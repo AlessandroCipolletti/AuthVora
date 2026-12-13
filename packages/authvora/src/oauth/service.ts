@@ -391,11 +391,8 @@ function mergeAppleUser(provider: OAuthProviderId, profile: OAuthProfile, raw: s
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return profile
   const record = parsed as Record<string, unknown>
   const name = record.name && typeof record.name === 'object' && !Array.isArray(record.name) ? (record.name as Record<string, unknown>) : {}
-  const email = profile.email ?? (typeof record.email === 'string' ? record.email : null)
   return {
     ...profile,
-    email,
-    emailVerified: profile.email ? profile.emailVerified : Boolean(email),
     givenName: typeof name.firstName === 'string' ? name.firstName : profile.givenName,
     familyName: typeof name.lastName === 'string' ? name.lastName : profile.familyName,
   }

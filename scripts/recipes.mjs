@@ -494,7 +494,7 @@ async function inviteMember() {
 async function apiKeyAndExport() {
   const auth = createAuthvora(base({ features: ['tenancy', 'tenant-api-keys', 'account-lifecycle'] }))
   try {
-    const handler = createAuthvoraHandler({ authvora: auth })
+    const handler = createAuthvoraHandler({ authvora: auth, trustProxy: true })
     const signup = await handler(
       new Request('http://127.0.0.1/v1/signup', {
         method: 'POST',

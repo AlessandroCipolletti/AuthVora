@@ -6,11 +6,11 @@ Doctor warns `LOGIN_ABUSE_DISABLED` in development and production when the featu
 
 ## Keys and actions
 
-Each counter is one row for a key and an action. The key is `e:` plus the SHA-256 of the normalized email, and, when the caller supplies a client IP, `i:` plus the SHA-256 of that address. Email is trimmed and lowercased, so `Ada@Example.com` and `ada@example.com` share a key. The HTTP adapter reads the client IP from the first `X-Forwarded-For` entry. Overwrite that header at the edge. A value the browser supplied can skip the IP limit or lock someone else's address. A lock on either key blocks the action.
+Each counter is one row for a key and an action. The key is `e:` plus the SHA-256 of the normalized email, and, when the caller supplies a client IP, `i:` plus the SHA-256 of that address. Email is trimmed and lowercased, so `Ada@Example.com` and `ada@example.com` share a key. The HTTP adapter reads the client IP from the first `X-Forwarded-For` entry only when `trustProxy` is true. The default is false, so a browser-supplied header is ignored. Overwrite that header at the edge before enabling it. A value the browser supplied can skip the IP limit or lock someone else's address. The email counter does not depend on `trustProxy`. A lock on either key blocks the action.
 
 | Action | What increments it |
 | --- | --- |
-| `login` | A failed password login |
+| `login` | A failed password login, and a wrong password on an unverified signup retry |
 | `password_reset` | Every password-reset request |
 | `otp` | Every email OTP request, a failed or expired email OTP verify, and a failed TOTP verify |
 
@@ -27,7 +27,7 @@ OAuth provider limits are separate. This counter does not replace them.
 
 The attempt that reaches `maxFailures` sets `locked_until` to now plus `windowMinutes`. Later attempts do not extend that timestamp. There is no unlock API. When `locked_until` has passed, the next attempt starts a fresh window.
 
-A successful password login clears the email `login` key, so a good password does not leave that account one failure from a lock. It does not clear the client IP key. A successful email OTP verify or TOTP verify clears the email `otp` key the same way. The IP count stays until the window or `locked_until` expires. A lock that is already active still rejects the correct password or code until `locked_until`.
+A successful password login clears the email `login` key, so a good password does not leave that account one failure from a lock. It does not clear the client IP key. A successful unverified signup retry clears that email key the same way. A lock rejects the retry, including the matching password, with `ACCOUNT_TEMPORARILY_LOCKED`. A successful email OTP verify or TOTP verify clears the email `otp` key the same way. The IP count stays until the window or `locked_until` expires. A lock that is already active still rejects the correct password or code until `locked_until`.
 
 ## Responses
 

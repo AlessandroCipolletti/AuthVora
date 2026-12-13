@@ -11,6 +11,11 @@ export interface AuthvoraHandlerOptions {
   csrf?: { enabled?: boolean }
   /** Forces the Secure cookie flag. Omit to follow cookie config and the request URL. */
   secure?: boolean
+  /**
+   * When true, the client IP is the first X-Forwarded-For entry.
+   * Leave this false unless a trusted proxy overwrites that header.
+   */
+  trustProxy?: boolean
 }
 
 const ROUTES: Record<string, string> = {
@@ -35,7 +40,7 @@ export function createAuthvoraHandler(options?: AuthvoraHandlerOptions): (reques
   return async (request) => {
     try {
       const url = new URL(request.url)
-      const path = base && url.pathname.startsWith(base) ? url.pathname.slice(base.length) || '/' : url.pathname
+      const path = stripBase(url.pathname, base)
       const body = await readBody(request, path)
       return await route(options, authvora, request, path, body, base)
     } catch (error) {
@@ -84,7 +89,7 @@ async function route(
   if (request.method.toUpperCase() !== expected) return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
   const transport = authvora.transport()
   assertCsrf(request, options, transport)
-  const context = requestContext(request, body)
+  const context = requestContext(request, options, body)
   if (path === '/v1/signup') {
     const data = record(body)
     const session = await authvora.users.signup(
@@ -249,9 +254,9 @@ function field(body: unknown, name: string): string {
   return typeof value === 'string' ? value : ''
 }
 
-function requestContext(request: Request, body?: unknown): RequestContext {
+function requestContext(request: Request, options: AuthvoraHandlerOptions, body?: unknown): RequestContext {
   return {
-    ip: clientIp(request.headers.get('x-forwarded-for')),
+    ip: options.trustProxy === true ? clientIp(request.headers.get('x-forwarded-for')) : null,
     userAgent: clip(request.headers.get('user-agent'), 512),
     label: labelOf(request.headers.get('x-authvora-session-label')),
     captchaToken: captchaToken(body),
@@ -265,6 +270,13 @@ function captchaToken(body: unknown): string | null {
   const token = value.trim()
   if (!token || token.length > 4096) return null
   return token
+}
+
+function stripBase(pathname: string, base: string): string {
+  if (!base) return pathname
+  if (pathname === base) return '/'
+  if (pathname.startsWith(`${base}/`)) return pathname.slice(base.length) || '/'
+  return pathname
 }
 
 function clientIp(raw: string | null): string | null {
@@ -303,7 +315,7 @@ async function factorHttp(
   const method = request.method.toUpperCase()
   const transport = authvora.transport()
   if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
-  const context = requestContext(request, body)
+  const context = requestContext(request, options, body)
   const token = accessToken(request, body, transport)
   if (path === '/v1/passkeys') {
     if (method !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
@@ -434,7 +446,7 @@ async function tenantHttp(
   const method = request.method.toUpperCase()
   const transport = authvora.transport()
   if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
-  const context = requestContext(request, body)
+  const context = requestContext(request, options, body)
   const token = accessToken(request, body, transport)
   if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
   if (path === '/v1/tenants') {
@@ -509,7 +521,7 @@ async function sessionHttp(
   const method = request.method.toUpperCase()
   const transport = authvora.transport()
   if (method !== 'GET' && method !== 'HEAD') assertCsrf(request, options, transport)
-  const context = requestContext(request, body)
+  const context = requestContext(request, options, body)
   const token = accessToken(request, body, transport)
   if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
   const verified = await authvora.sessions.verifyAccess(token)
@@ -643,7 +655,7 @@ async function oauthHttp(
   if (!isOAuthProviderId(provider)) return json({ code: 'NOT_FOUND', message: 'Not found.' }, 404)
   const transport = authvora.transport()
   if (!oauthCsrfExempt(method, action)) assertCsrf(request, options, transport)
-  const context = requestContext(request, body)
+  const context = requestContext(request, options, body)
   if (!action) {
     if (method !== 'DELETE') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
     const token = accessToken(request, body, transport)

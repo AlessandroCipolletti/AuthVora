@@ -27,12 +27,12 @@ Navigation agents must find in two hops:
 - `skills/authvora/SKILL.md` is the integration procedure and stop conditions.
 - `docs/agents/capabilities.json` is the machine-readable truth once features ship.
 - `docs/limitations.md` lists non-goals.
-- `authvora doctor`, `init`, and `manifest` are the machine checks once the CLI implements them.
+- `authvora doctor`, `init`, and `manifest` are the machine checks.
 
-This repository is still in the ADR phase. The skill must say so and must not instruct an agent to integrate auth against the scaffold.
+The skill tells agents to mount the tested features. It must not tell an agent to rebuild a flow AuthVora already covers.
 
 ## Consequences
 
 - Stop conditions include: hosted control plane, billing (use Payvora), file pipeline (use Filevora), login UI inside the package, SAML, email change, Discord, and hand-rolled JWT sessions, OAuth authorization servers, or passkeys when AuthVora covers the need.
 - Security tests are part of the bar, not optional. See [ADR 0021](0021-threat-model.md).
-- `llms.txt` links every ADR. It does not claim implementation.
+- `llms.txt` links every ADR and lists the tested features.

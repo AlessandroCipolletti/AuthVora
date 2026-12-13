@@ -635,7 +635,7 @@ test('facebook checks app audience and github requires a usable email', async ()
 
 test('apple form_post creates the user and a later login can omit email', async () => {
   const fake = createFakeOAuth()
-  fake.identify('apple', { subject: '001234.abcdef' })
+  fake.identify('apple', { subject: '001234.abcdef', email: 'apple@example.com', emailVerified: true })
   const { auth, events, handler } = open({
     features: ['oauth-apple'],
     loginMethods: ['apple'],
@@ -651,7 +651,7 @@ test('apple form_post creates the user and a later login can omit email', async 
       code: 'auth-code',
       state: started.state,
       user: JSON.stringify({
-        email: 'apple@example.com',
+        email: 'form-only@example.com',
         name: { firstName: 'Ada', lastName: 'Apple' },
       }),
     })
@@ -668,11 +668,13 @@ test('apple form_post creates the user and a later login can omit email', async 
     assert.equal(sessionResponse.status, 200)
     const session = await bodyOf(sessionResponse)
     assert.equal(session.user.email, 'apple@example.com')
+    assert.notEqual(session.user.email, 'form-only@example.com')
     assert.equal(session.user.firstName, 'Ada')
     assert.equal(session.user.lastName, 'Apple')
     assert.equal(typeof session.user.emailVerifiedAt, 'string')
     assert.deepEqual(claimsOf(session.accessToken).amr, ['oauth', 'apple'])
 
+    fake.identify('apple', { subject: '001234.abcdef' })
     const again = startedFrom(await authorize(handler, 'apple', '?acceptedTermsAndPrivacy=true'))
     const repeatForm = new URLSearchParams({
       code: 'auth-code',
@@ -693,6 +695,38 @@ test('apple form_post creates the user and a later login can omit email', async 
     assert.equal(repeatSession.user.firstName, 'Ada')
     assert.equal(repeatSession.user.email, 'apple@example.com')
     assert.equal(events.filter((event) => event.event === 'user.created').length, 1)
+
+    fake.identify('apple', { subject: '001234.formonly' })
+    const formOnlyStart = startedFrom(await authorize(handler, 'apple', '?acceptedTermsAndPrivacy=true'))
+    const formOnly = await handler(
+      new Request('http://127.0.0.1/v1/oauth/apple/callback', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: 'auth-code',
+          state: formOnlyStart.state,
+          user: JSON.stringify({ email: 'victim@example.com', name: { firstName: 'Eve', lastName: 'Form' } }),
+        }),
+      }),
+    )
+    assert.equal(formOnly.status, 400)
+    assert.equal((await bodyOf(formOnly)).code, 'OAUTH_EMAIL_REQUIRED')
+
+    fake.identify('apple', { subject: '001234.unverified', email: 'unverified@example.com', emailVerified: false })
+    const unverifiedStart = startedFrom(await authorize(handler, 'apple', '?acceptedTermsAndPrivacy=true'))
+    const unverifiedForm = await handler(
+      new Request('http://127.0.0.1/v1/oauth/apple/callback', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: 'auth-code',
+          state: unverifiedStart.state,
+          user: JSON.stringify({ email: 'victim@example.com', name: { firstName: 'Eve', lastName: 'Form' } }),
+        }),
+      }),
+    )
+    assert.equal(unverifiedForm.status, 400)
+    assert.equal((await bodyOf(unverifiedForm)).code, 'OAUTH_EMAIL_REQUIRED')
 
     fake.identify('apple', { subject: '001234.token', email: 'token@example.com', emailVerified: true })
     const tokenStart = startedFrom(await authorize(handler, 'apple', '?acceptedTermsAndPrivacy=true'))
@@ -815,7 +849,7 @@ test('link and unlink keep the last factor and do not merge by email', async () 
 
 test('cookie mode exempts authorize and the apple callback, not exchange', async () => {
   const fake = createFakeOAuth()
-  fake.identify('apple', { subject: 'cookie.apple' })
+  fake.identify('apple', { subject: 'cookie.apple', email: 'cookie@example.com', emailVerified: true })
   const { auth, handler } = open({
     features: ['oauth-apple'],
     loginMethods: ['apple'],
@@ -829,7 +863,7 @@ test('cookie mode exempts authorize and the apple callback, not exchange', async
     const form = new URLSearchParams({
       code: 'auth-code',
       state: started.state,
-      user: JSON.stringify({ email: 'cookie@example.com', name: { firstName: 'Ada', lastName: 'Cookie' } }),
+      user: JSON.stringify({ email: 'form-only@example.com', name: { firstName: 'Ada', lastName: 'Cookie' } }),
     })
     const callback = await handler(
       new Request('http://127.0.0.1/v1/oauth/apple/callback', {
@@ -849,6 +883,31 @@ test('cookie mode exempts authorize and the apple callback, not exchange', async
     assert.equal(session.accessToken, undefined)
     assert.equal(session.user.email, 'cookie@example.com')
     assert.match(allowed.headers.get('set-cookie') ?? '', /authvora_access=/)
+  } finally {
+    await auth.close()
+  }
+})
+
+test('a failed provider request is OAUTH_PROVIDER_UNAVAILABLE', async () => {
+  const fake = createFakeOAuth()
+  fake.identify('google', { subject: 'down', email: 'down@example.com', emailVerified: true })
+  const { auth, handler } = open({
+    features: ['oauth-google'],
+    loginMethods: ['google'],
+    oauth: clients({
+      transport: {
+        bindAuthorization: (binding) => fake.transport.bindAuthorization(binding),
+        fetch: async () => new Response('upstream', { status: 503 }),
+      },
+    }),
+  })
+  try {
+    const started = startedFrom(await authorize(handler, 'google', '?acceptedTermsAndPrivacy=true'))
+    const failed = await callbackGet(handler, 'google', started.state)
+    const body = await bodyOf(failed)
+    assert.equal(failed.status, 502)
+    assert.equal(body.code, 'OAUTH_PROVIDER_UNAVAILABLE')
+    assert.equal(JSON.stringify(body).includes('upstream'), false)
   } finally {
     await auth.close()
   }

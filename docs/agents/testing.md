@@ -3,19 +3,17 @@
 `authvora/testing` runs without Docker or the network. Use it in host tests and in `pnpm run recipes`.
 
 ```ts
-import { createAuthvora } from 'authvora/server'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createFakeMailer, createFakeOAuth, createFakeWebAuthn, totpCode } from 'authvora/testing'
+import { createCookieJar, createTestContext, totpCode } from 'authvora/testing'
 
-const authvora = createAuthvora({
-  storage: { databaseUrl: 'sqlite::memory:' },
-  autoMigrate: true,
-  mode: 'test',
-  featureEnv: null,
-  jwtSecret: 'test-secret-test-secret-test-secret',
-  bcryptCost: 4,
-})
+const { authvora, mailer, oauth, webauthn } = createTestContext()
+const handler = createAuthvoraHandler({ authvora })
+const jar = createCookieJar()
 ```
+
+`createTestContext()` opens `sqlite::memory:` with `mode: 'test'` and `autoMigrate: true`. It returns that instance plus `mailer`, `oauth`, `webauthn`, and `totpCode`. `sendMail` is already wired to the mailer. Password login is the only method. Close with `authvora.close()`.
+
+Use the same fakes on their own when a test needs other features:
 
 - `createFakeMailer()` records verification, reset, email OTP, and invite messages. Assert the code, then discard the mailer. Do not log the token.
 - `createFakeOAuth()` answers Google, Facebook, GitHub, and Apple. Pass `transport: fake.transport`. Production rejects that transport.

@@ -16,7 +16,7 @@ async function boot(): Promise<(request: Request) => Promise<Response>> {
   })
   await authvora.migrate()
   closeOpened = () => authvora.close()
-  return createAuthvoraHandler({ authvora })
+  return createAuthvoraHandler({ authvora, basePath: '/auth' })
 }
 
 export async function closeExample(): Promise<void> {

@@ -48,7 +48,7 @@ async function writeResponse(res: ServerResponse, response: Response): Promise<v
 
 async function check(): Promise<void> {
   try {
-    const response = await GET(new Request('http://127.0.0.1/v1/login-methods'))
+    const response = await GET(new Request('http://127.0.0.1/auth/v1/login-methods'))
     if (!response.ok) throw new Error(`Login methods failed with ${response.status}`)
     const body = await response.json() as { methods?: string[] }
     if (!body.methods?.includes('password')) throw new Error('Password was not listed')

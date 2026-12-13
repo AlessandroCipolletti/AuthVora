@@ -47,9 +47,9 @@ v1 feature ids:
 
 `oauth-discord`, `email-change`, and `saml-sso` are unsupported in v1. The registry may name them only as unsupported, not as enabled features.
 
-Supported database URLs, when storage lands: `sqlite:`, `postgres:` / `postgresql:` (optional `pg`), `mysql:` / `mariadb:` (optional `mysql2`). SQLite prefers optional `better-sqlite3` and falls back to `node:sqlite` with a doctor warning.
+Supported database URLs: `sqlite:`, `postgres:` / `postgresql:` (optional `pg`), `mysql:` / `mariadb:` (optional `mysql2`). SQLite prefers optional `better-sqlite3` and falls back to `node:sqlite` with a doctor warning.
 
 ## Consequences
 
-- Empty `features` in today's scaffold is honest. Do not mark the table above `tested` in this ADR phase.
-- Later steps add a feature by editing the registry first, then its migration, routes, activation, live-state check, and docs.
+- Empty `features` leaves the optional features off. Core stays on. Mark a feature `tested` only when [ADR 0008](0008-agent-surface.md) is met.
+- Add a feature by editing the registry first, then its migration, routes, activation, live-state check, and docs.

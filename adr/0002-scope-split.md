@@ -20,7 +20,7 @@ Further rules:
 
 - AuthVora never imports Payvora. Payvora never imports AuthVora. Filevora is the same: coexistence docs only.
 - AuthVora never computes tax, creates Checkout sessions, grants credits, or stores files.
-- The documented billing bridge is a pure function, `toPayvoraAuthenticate({ user, tenantId, role })`, returning `{ accountId: tenantId, isOwner, isAdmin }`. The recommended mapping is one tenant to one Payvora account. The host calls Payvora. AuthVora does not.
+- The documented billing bridge is a pure function, `toPayvoraAuthenticate({ user, tenantId, role, isFounder })`, returning `{ accountId: tenantId, isOwner, isAdmin }`. `accountId` is `tenantId`. `isOwner` is true when `role` is `owner` or `isFounder` is true. `isAdmin` is `user.isAdmin`. The recommended mapping is one tenant to one Payvora account. The host calls Payvora. AuthVora does not.
 - `tenants.transferFounder` updates AuthVora membership and `founderUserId` only. It does not call Payvora. The host may react in `onFounderTransferred`.
 - Product fields (billing funnel, analytics, folders, workflows) stay on host tables or in host hooks. They are not columns on `authvora_users`.
 - A host may share one database URL. Each SDK migrates only its own prefix: `authvora_*`, `payvora_*`, `filevora_*`.

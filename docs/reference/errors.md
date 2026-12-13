@@ -7,7 +7,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `INVALID_INPUT` | 400 | Malformed signup, profile, or JSON body |
 | `PASSWORD_TOO_WEAK` | 400 | Signup or `changePassword` failed the server password policy. `details.missing` lists `minLength`, `maxLength` (more than 72 bytes), `lowercase`, `uppercaseOrDigit`, or `policy` |
 | `LEGAL_ACCEPTANCE_REQUIRED` | 400 | `requireAcceptedTerms` is true and `acceptedTermsAndPrivacy` is not true |
-| `EMAIL_IN_USE` | 409 | Signup email is already registered. Comparison is case-insensitive |
+| `EMAIL_IN_USE` | 409 | Signup email is already registered. Comparison is case-insensitive. An unverified active address refreshes verification mail instead when that feature is on, verification is not skipped, and the password matches |
 | `INVALID_CREDENTIALS` | 401 | Login email or password is wrong, including a disabled account with the wrong password, before an abuse lock. `changePassword` uses this code when the current password is wrong. Login uses one message for unknown email and wrong password |
 | `ACCOUNT_DISABLED` | 403 | Correct password, a still-valid token, or a matching tenant API key whose current founder is disabled, deleted, or blacklisted |
 | `SESSION_EXPIRED` | 401 | Missing, unsigned, expired, or wrong-use token |
@@ -70,6 +70,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `DATABASE_UNREACHABLE` | 503 | The database did not open, or a query failed. HTTP uses the message `Request failed.` An unexpected handler failure uses the same code with HTTP 500 |
 | `MIGRATION_FAILED` | 500 | `migrate` or `autoMigrate` threw. HTTP uses the message `Request failed.` |
 | `UNSUPPORTED_DATABASE` | 400 | The database URL scheme is not sqlite, postgres, postgresql, mysql, or mariadb, or a sqlite URL has no file path |
+| `STORAGE_DRIVER_MISSING` | 500 | The optional database package is not installed: `better-sqlite3`, `pg`, or `mysql2` |
 | `UNKNOWN_FEATURE` | 400 | The feature id is not in the registry |
 | `UNSUPPORTED_FEATURE` | 400 | The id is `oauth-discord`, `email-change`, or `saml-sso` |
 | `FEATURE_DEPENDENCY_MISSING` | 400 | A selected feature requires another feature that is off. `tenant-api-keys` requires `tenancy` |

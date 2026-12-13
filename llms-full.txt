@@ -21,8 +21,9 @@ Single-file reference for coding agents integrating `authvora` (TypeScript/Node.
 ## Key APIs
 
 - `authvora/server`: `createAuthvora`, `users`, `sessions`, `email`, `password`, `loginMethods`, `oauth`, `passkeys`, `totp`, `emailOtp`, `tenants`, `apiKeys`, `admin`, `mcp`, `webhooks`, `import`, `toPayvoraAuthenticate`, `verifyWebhookSignature`.
-- `authvora/http`: `createAuthvoraHandler({ authvora })`.
-- `authvora/testing`: `createFakeMailer`, `createFakeOAuth`, `createFakeWebAuthn`, `totpCode`. No network.
+- `authvora/http`: `createAuthvoraHandler({ authvora, trustProxy? })`. `trustProxy` defaults to false.
+- `authvora/types`: public types and `toPayvoraAuthenticate`.
+- `authvora/testing`: `createTestContext`, `createCookieJar`, `createFakeMailer`, `createFakeOAuth`, `createFakeWebAuthn`, `totpCode`. No network.
 - `authvora/mcp`: PKCE and authorize URL helpers. The authorization server itself is `mcp-oauth` inside the SDK. Do not reimplement it.
 - `authvora/manifest`: `readManifest`.
 

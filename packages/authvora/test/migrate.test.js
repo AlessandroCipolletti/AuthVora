@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { createAuthvora } from 'authvora/server'
+import { AuthvoraError, createAuthvora, httpStatusForCode } from 'authvora/server'
+import { isIgnorableDdlError, openDriver } from '../dist/storage/driver.js'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -170,6 +171,65 @@ test('feature selection and login methods fail closed', () => {
   assert.throws(
     () => createAuthvora({ ...base, features: [], loginMethods: ['google'] }),
     (error) => error.code === 'LOGIN_METHOD_FEATURE_DISABLED',
+  )
+})
+
+test('mysql ddl ignore stays on existing tables and indexes', () => {
+  const table = Object.assign(new Error("Table 'authvora_users' already exists"), { code: 'ER_TABLE_EXISTS_ERROR', errno: 1050 })
+  const index = Object.assign(new Error("Duplicate key name 'authvora_users_email'"), { code: 'ER_DUP_KEYNAME', errno: 1061 })
+  assert.equal(isIgnorableDdlError(table), true)
+  assert.equal(isIgnorableDdlError(index), true)
+  assert.equal(isIgnorableDdlError(new Error("Index 'authvora_users_email' already exists")), true)
+  const entry = Object.assign(new Error("Duplicate entry 'ada@example.com' for key 'email'"), { code: 'ER_DUP_ENTRY', errno: 1062 })
+  assert.equal(isIgnorableDdlError(entry), false)
+  assert.equal(isIgnorableDdlError(new Error('duplicate')), false)
+  assert.equal(isIgnorableDdlError(new Error('Duplicate column name \'email\'')), false)
+})
+
+test('a missing postgres or mysql package is STORAGE_DRIVER_MISSING', async () => {
+  const missing = async (name) => {
+    const error = new Error(`Cannot find package '${name}'`)
+    error.code = 'ERR_MODULE_NOT_FOUND'
+    throw error
+  }
+  await assert.rejects(
+    () => openDriver('postgres://127.0.0.1:1/authvora', { load: missing }),
+    (error) => error.code === 'STORAGE_DRIVER_MISSING' && error.httpStatus === 500 && error.message.includes('pg'),
+  )
+  await assert.rejects(
+    () => openDriver('mysql://127.0.0.1:1/authvora', { load: async () => ({}) }),
+    (error) => error.code === 'STORAGE_DRIVER_MISSING' && error.httpStatus === 500 && error.message.includes('mysql2'),
+  )
+  await assert.rejects(
+    () => openDriver('postgres://127.0.0.1:1/authvora', { load: async () => ({ Pool: 'nope' }) }),
+    (error) => error.code === 'STORAGE_DRIVER_MISSING' && error.message.includes('"pg"'),
+  )
+  const fallback = await openDriver('sqlite::memory:', { load: missing })
+  try {
+    assert.equal(fallback.sqliteImplementation, 'node:sqlite')
+  } finally {
+    await fallback.close()
+  }
+})
+
+test('unsupported database URLs and missing driver status', () => {
+  assert.equal(httpStatusForCode('STORAGE_DRIVER_MISSING'), 500)
+  assert.equal(new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "pg" is not installed.').httpStatus, 500)
+  assert.equal(httpStatusForCode('UNSUPPORTED_DATABASE'), 400)
+  assert.equal(httpStatusForCode('OAUTH_PROVIDER_UNAVAILABLE'), 502)
+  const base = {
+    featureEnv: null,
+    mode: 'test',
+    loginMethods: ['password'],
+    secondFactors: [],
+  }
+  assert.throws(
+    () => createAuthvora({ ...base, storage: { databaseUrl: 'mongodb://127.0.0.1/auth' } }),
+    (error) => error.code === 'UNSUPPORTED_DATABASE' && error.httpStatus === 400,
+  )
+  assert.throws(
+    () => createAuthvora({ ...base, storage: { databaseUrl: 'sqlite:' } }),
+    (error) => error.code === 'UNSUPPORTED_DATABASE' && error.httpStatus === 400,
   )
 })
 

@@ -49,9 +49,20 @@ export function assertSupportedDatabaseUrl(databaseUrl: string): void {
   }
 }
 
-function isIgnorableDdlError(error: unknown): boolean {
+/** MySQL migrate may retry CREATE TABLE / CREATE INDEX. Ignore only those duplicates. */
+export function isIgnorableDdlError(error: unknown): boolean {
+  const record = error && typeof error === 'object' ? (error as { code?: unknown; errno?: unknown }) : undefined
+  const code = record && record.code != null ? String(record.code) : ''
+  const errno = record && record.errno != null ? Number(record.errno) : NaN
+  if (code === 'ER_TABLE_EXISTS_ERROR' || code === 'ER_DUP_KEYNAME' || errno === 1050 || errno === 1061) return true
   const message = error instanceof Error ? error.message : String(error)
-  return /duplicate|already exists/i.test(message)
+  if (/\bER_TABLE_EXISTS_ERROR\b|\bER_DUP_KEYNAME\b|duplicate key name/i.test(message)) return true
+  return /already exists/i.test(message) && /\b(table|index)\b/i.test(message)
+}
+
+function packageLabel(moduleName: string): string {
+  if (moduleName === 'mysql2' || moduleName.startsWith('mysql2/')) return 'mysql2'
+  return moduleName
 }
 
 function isNativeBindingError(error: unknown): boolean {
@@ -280,20 +291,27 @@ class MysqlDriver implements SqlDriver {
   }
 }
 
-async function loadOptional(moduleName: string): Promise<any> {
+type ModuleLoader = (moduleName: string) => Promise<any>
+
+function defaultLoad(moduleName: string): Promise<any> {
+  const importer = new Function('moduleName', 'return import(moduleName)') as (name: string) => Promise<any>
+  return importer(moduleName)
+}
+
+async function loadOptional(moduleName: string, load: ModuleLoader = defaultLoad): Promise<any> {
   try {
-    const importer = new Function('moduleName', 'return import(moduleName)') as (name: string) => Promise<any>
-    return await importer(moduleName)
-  } catch {
-    throw new AuthvoraError('STORAGE_DRIVER_MISSING', `Optional package "${moduleName}" is not installed.`)
+    return await load(moduleName)
+  } catch (error) {
+    if (isAuthvoraError(error)) throw error
+    throw new AuthvoraError('STORAGE_DRIVER_MISSING', `Optional package "${packageLabel(moduleName)}" is not installed.`)
   }
 }
 
-async function openSqlite(databaseUrl: string, implementation: SqliteImplementation): Promise<SqlDriver> {
+async function openSqlite(databaseUrl: string, implementation: SqliteImplementation, load?: ModuleLoader): Promise<SqlDriver> {
   const path = sqlitePath(databaseUrl)
   const file = path !== ':memory:'
   if (implementation === 'better-sqlite3') {
-    const loaded = await loadOptional('better-sqlite3')
+    const loaded = await loadOptional('better-sqlite3', load)
     const Database = loaded.default ?? loaded
     if (typeof Database !== 'function') {
       throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "better-sqlite3" is not installed.')
@@ -303,26 +321,30 @@ async function openSqlite(databaseUrl: string, implementation: SqliteImplementat
   return new SqliteDriver(new DatabaseSync(path) as SyncDatabase, implementation, file)
 }
 
-export async function openDriver(databaseUrl: string, options?: { sqlite?: SqliteImplementation }): Promise<SqlDriver> {
+export async function openDriver(
+  databaseUrl: string,
+  options?: { sqlite?: SqliteImplementation; load?: ModuleLoader },
+): Promise<SqlDriver> {
   assertSupportedDatabaseUrl(databaseUrl)
+  const load = options?.load
   if (isSqliteUrl(databaseUrl)) {
-    if (options?.sqlite === 'node:sqlite') return openSqlite(databaseUrl, 'node:sqlite')
+    if (options?.sqlite === 'node:sqlite') return openSqlite(databaseUrl, 'node:sqlite', load)
     try {
-      return await openSqlite(databaseUrl, 'better-sqlite3')
+      return await openSqlite(databaseUrl, 'better-sqlite3', load)
     } catch (error) {
       if ((!isAuthvoraError(error) || error.code !== 'STORAGE_DRIVER_MISSING') && !isNativeBindingError(error)) throw error
-      return openSqlite(databaseUrl, 'node:sqlite')
+      return openSqlite(databaseUrl, 'node:sqlite', load)
     }
   }
   if (isPostgresUrl(databaseUrl)) {
-    const pg = await loadOptional('pg')
+    const pg = await loadOptional('pg', load)
     const Pool = pg.Pool ?? pg.default?.Pool
     if (typeof Pool !== 'function') {
       throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "pg" is not installed.')
     }
     return new PostgresDriver(new Pool({ connectionString: databaseUrl }))
   }
-  const mysql = await loadOptional('mysql2/promise')
+  const mysql = await loadOptional('mysql2/promise', load)
   const createPool = mysql.createPool ?? mysql.default?.createPool
   if (typeof createPool !== 'function') {
     throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "mysql2" is not installed.')

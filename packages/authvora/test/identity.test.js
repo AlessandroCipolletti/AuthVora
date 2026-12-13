@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
 import { createAuthvora } from 'authvora/server'
+import { createCookieJar } from 'authvora/testing'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -425,6 +426,8 @@ test('http bearer and cookie sessions', async () => {
 
     const signup = await post(cookies, '/v1/signup', signupInput('cookie@example.com'), { 'x-authvora-csrf': '1' })
     assert.equal(signup.status, 201)
+    const jar = createCookieJar()
+    jar.store(signup)
     const setCookie = signup.headers.getSetCookie()
     const access = setCookie.find((line) => line.startsWith('authvora_access='))
     const refresh = setCookie.find((line) => line.startsWith('authvora_refresh='))
@@ -439,7 +442,9 @@ test('http bearer and cookie sessions', async () => {
     assert.equal(body.refreshToken, undefined)
     assert.equal(body.user.email, 'cookie@example.com')
 
-    const header = setCookie.map((line) => line.split(';')[0]).join('; ')
+    const header = jar.header()
+    assert.match(header, /authvora_access=/)
+    assert.match(header, /authvora_refresh=/)
     const unpatched = await post(cookies, '/v1/me', { firstName: 'Grace' }, { cookie: header })
     assert.equal(unpatched.status, 403)
     const patched = await post(cookies, '/v1/me', { firstName: 'Grace' }, { cookie: header, 'x-authvora-csrf': '1' })
@@ -479,6 +484,8 @@ test('http bearer and cookie sessions', async () => {
     assert.equal(loggedOut.status, 200)
     const cleared = loggedOut.headers.getSetCookie()
     assert.ok(cleared.every((line) => line.includes('HttpOnly') && line.includes('Max-Age=0')))
+    jar.store(loggedOut)
+    assert.equal(jar.header(), '')
   } finally {
     await cookieAuth.close()
   }

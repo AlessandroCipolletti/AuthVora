@@ -8,7 +8,7 @@ import { readManifest } from 'authvora/manifest'
 import { createPkce, mcpAuthorizeUrl } from 'authvora/mcp'
 import { NOT_IMPLEMENTED, createAuthvora } from 'authvora/server'
 import { createTestContext } from 'authvora/testing'
-import { AUTHVORA_TYPES_VERSION } from 'authvora/types'
+import { AUTHVORA_TYPES_VERSION, toPayvoraAuthenticate } from 'authvora/types'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -31,7 +31,11 @@ test('public exports resolve', () => {
   }), /\/mcp\/oauth\/authorize\?/)
   assert.equal(typeof readManifest, 'function')
   assert.equal(typeof createTestContext, 'function')
-  assert.equal(AUTHVORA_TYPES_VERSION, 0)
+  assert.equal(AUTHVORA_TYPES_VERSION, 1)
+  assert.deepEqual(
+    toPayvoraAuthenticate({ user: { isAdmin: false }, tenantId: 'tenant-1', role: 'owner', isFounder: false }),
+    { accountId: 'tenant-1', isOwner: true, isAdmin: false },
+  )
   assert.equal(NOT_IMPLEMENTED, 'NOT_IMPLEMENTED')
 })
 
@@ -49,11 +53,35 @@ test('handler requires an AuthVora instance', () => {
   )
 })
 
-test('manifest and testing placeholders', () => {
+test('manifest and the in-memory test context', async () => {
   const manifest = readManifest()
   assert.equal(manifest.version, 1)
   assert.ok(Array.isArray(manifest.features))
-  assert.deepEqual(createTestContext(), { ready: false })
+  const context = createTestContext()
+  try {
+    const session = await context.authvora.users.signup({
+      email: 'ada@example.com',
+      password: 'Password1',
+      acceptedTermsAndPrivacy: true,
+    })
+    assert.equal(session.user.email, 'ada@example.com')
+    const doctor = await context.authvora.doctor()
+    assert.equal(doctor.config.mode, 'test')
+    assert.equal(doctor.config.autoMigrate, true)
+    assert.equal(doctor.config.databaseUrl, 'sqlite::memory:')
+    assert.equal(typeof context.mailer.sendMail, 'function')
+    assert.equal(context.mailer.messages.length, 0)
+    assert.equal(typeof context.oauth.identify, 'function')
+    assert.equal(typeof context.webauthn.register, 'function')
+    assert.match(context.totpCode('GEZDGNBVGY3TQOJQ', new Date(0)), /^\d{6}$/)
+    const handler = createAuthvoraHandler({ authvora: context.authvora, basePath: '/auth' })
+    const prefixed = await handler(new Request('http://127.0.0.1/auth/v1/login-methods'))
+    assert.equal(prefixed.status, 200)
+    const glued = await handler(new Request('http://127.0.0.1/authv1/login-methods'))
+    assert.equal(glued.status, 404)
+  } finally {
+    await context.authvora.close()
+  }
 })
 
 test('cli help exits 0', () => {

@@ -438,3 +438,94 @@ test('cookie mode still requires csrf on resend', async () => {
     await auth.close()
   }
 })
+
+test('an unverified duplicate signup refreshes verification mail', async () => {
+  const time = clock()
+  const { auth, mailer, events } = openMail({ now: time.now })
+  try {
+    const first = await auth.users.signup(signupInput('retry@example.com'))
+    const firstToken = tokenOf(mailer)
+    assert.equal(mailer.messages.length, 1)
+    const cooled = await rejected(auth.users.signup(signupInput('retry@example.com')))
+    assert.equal(cooled.code, 'RESEND_COOLDOWN')
+    assert.equal(cooled.httpStatus, 429)
+    assert.equal(mailer.messages.length, 1)
+    assert.equal(events.filter((event) => event.event === 'user.created').length, 1)
+    const wrong = await rejected(auth.users.signup({ ...signupInput('retry@example.com'), password: 'Otherpass1' }))
+    assert.equal(wrong.code, 'EMAIL_IN_USE')
+    assert.equal(wrong.httpStatus, 409)
+    assert.equal(mailer.messages.length, 1)
+
+    time.advance(61_000)
+    const stillWrong = await rejected(auth.users.signup({ ...signupInput('retry@example.com'), password: 'Otherpass1' }))
+    assert.equal(stillWrong.code, 'EMAIL_IN_USE')
+    assert.equal(mailer.messages.length, 1)
+    assert.equal(tokenOf(mailer), firstToken)
+    const second = await auth.users.signup(signupInput('retry@example.com'))
+    assert.equal(second.user.id, first.user.id)
+    assert.equal(second.user.emailVerifiedAt, null)
+    assert.notEqual(second.sessionId, first.sessionId)
+    assert.equal(mailer.messages.length, 2)
+    const secondToken = tokenOf(mailer)
+    assert.notEqual(secondToken, firstToken)
+    assert.equal(events.filter((event) => event.event === 'user.created').length, 1)
+    const stale = await rejected(auth.email.confirm(firstToken))
+    assert.equal(stale.code, 'INVALID_VERIFICATION_TOKEN')
+    const confirmed = await auth.email.confirm(secondToken)
+    assert.equal(confirmed.user.id, first.user.id)
+    assert.equal(typeof confirmed.user.emailVerifiedAt, 'string')
+    const duplicate = await rejected(auth.users.signup(signupInput('retry@example.com')))
+    assert.equal(duplicate.code, 'EMAIL_IN_USE')
+    assert.equal(duplicate.httpStatus, 409)
+    const logged = await auth.users.login({ email: 'retry@example.com', password: PASSWORD })
+    assert.equal(logged.user.id, first.user.id)
+  } finally {
+    await auth.close()
+  }
+
+  const disabled = openMail({ features: ['email-verification', 'account-lifecycle'] })
+  try {
+    const session = await disabled.auth.users.signup(signupInput('off@example.com'))
+    await disabled.auth.users.disable(session.user.id)
+    const blocked = await rejected(disabled.auth.users.signup(signupInput('off@example.com')))
+    assert.equal(blocked.code, 'EMAIL_IN_USE')
+    const black = await disabled.auth.users.signup(signupInput('black@example.com'))
+    await disabled.auth.users.blacklist(black.user.id)
+    const blackBlocked = await rejected(disabled.auth.users.signup(signupInput('black@example.com')))
+    assert.equal(blackBlocked.code, 'EMAIL_IN_USE')
+    const gone = await disabled.auth.users.signup(signupInput('gone@example.com'))
+    await disabled.auth.users.softDelete(gone.user.id)
+    const goneBlocked = await rejected(disabled.auth.users.signup(signupInput('gone@example.com')))
+    assert.equal(goneBlocked.code, 'EMAIL_IN_USE')
+  } finally {
+    await disabled.auth.close()
+  }
+})
+
+test('an unverified signup retry honors the login lock', async () => {
+  const time = clock()
+  const { auth, mailer } = openMail({
+    now: time.now,
+    features: ['email-verification', 'login-abuse-protection'],
+    loginAbuse: { maxFailures: 2, windowMinutes: 15 },
+  })
+  try {
+    await auth.users.signup(signupInput('lock-retry@example.com'))
+    assert.equal(mailer.messages.length, 1)
+    const wrong = await rejected(auth.users.signup({ ...signupInput('lock-retry@example.com'), password: 'Otherpass1' }))
+    assert.equal(wrong.code, 'EMAIL_IN_USE')
+    const tripped = await rejected(auth.users.signup({ ...signupInput('lock-retry@example.com'), password: 'Otherpass1' }))
+    assert.equal(tripped.code, 'ACCOUNT_TEMPORARILY_LOCKED')
+    assert.equal(tripped.httpStatus, 429)
+    const blocked = await rejected(auth.users.signup(signupInput('lock-retry@example.com')))
+    assert.equal(blocked.code, 'ACCOUNT_TEMPORARILY_LOCKED')
+    assert.equal(mailer.messages.length, 1)
+    time.advance(15 * 60 * 1000 + 1)
+    const second = await auth.users.signup(signupInput('lock-retry@example.com'))
+    assert.equal(second.user.id.length > 0, true)
+    assert.equal(second.user.emailVerifiedAt, null)
+    assert.equal(mailer.messages.length, 2)
+  } finally {
+    await auth.close()
+  }
+})

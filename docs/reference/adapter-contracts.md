@@ -4,9 +4,9 @@ AuthVora calls the host. The host does not pass a browser-supplied user id or te
 
 ## HTTP
 
-`createAuthvoraHandler({ authvora, basePath?, csrf?, secure? })` from `authvora/http` is `(request: Request) => Promise<Response>`.
+`createAuthvoraHandler({ authvora, basePath?, csrf?, secure?, trustProxy? })` from `authvora/http` is `(request: Request) => Promise<Response>`.
 
-The handler reads `Authorization`, cookies, `X-Authvora-CSRF`, `X-Forwarded-For` (first entry), `User-Agent`, `X-Authvora-Session-Label`, and `X-Authvora-Tenant-Id`. Overwrite `X-Forwarded-For` at the edge. Cookie and `both` mutations need the CSRF header. Bearer requests do not. Do not reflect an arbitrary `Origin` on credentialed responses.
+The handler reads `Authorization`, cookies, `X-Authvora-CSRF`, `User-Agent`, `X-Authvora-Session-Label`, and `X-Authvora-Tenant-Id`. It reads the first `X-Forwarded-For` entry only when `trustProxy` is true (default false). Overwrite that header at the edge before enabling it. The email abuse counter does not depend on the header. Cookie and `both` mutations need the CSRF header. Bearer requests do not. Do not reflect an arbitrary `Origin` on credentialed responses.
 
 Routes are listed in [REST API](rest-api.md). Import is not an HTTP route.
 

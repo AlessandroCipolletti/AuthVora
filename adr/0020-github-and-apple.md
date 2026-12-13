@@ -22,7 +22,7 @@ Google and Facebook are authorization-code providers with a query callback. GitH
 1. Authorization-code flow with `response_mode=form_post`. The callback route accepts **POST** as well as GET.
 2. Subject is Apple's `sub`. It is stable per team and client. Do not key off email.
 3. Validate the Apple identity token: issuer, audience (the Services ID), and nonce.
-4. Email is required on **first signup**. Apple may send it only once, in the form body. If the identity is new and email is absent, fail with `OAUTH_EMAIL_REQUIRED`. If the identity already exists, email may be absent and login still succeeds.
+4. Email is required on **first signup** and comes only from the verified identity token. The unsigned form `user` JSON may supply the name and is not an email source. If the identity is new and the token has no email, fail with `OAUTH_EMAIL_REQUIRED`. If the identity already exists, email may be absent and login still succeeds. See [ADR 0022](0022-apple-token-email.md).
 5. Client configuration is the Services ID, Team ID, Key ID, and the Apple private key. Doctor errors when the method is listed and any of those are missing. The private key is redacted in doctor output.
 6. Name, when Apple sends it, is applied on first signup only. Later logins do not overwrite the profile from an empty name claim.
 

@@ -20,7 +20,7 @@ Cookie mode is the usual browser choice. Send `X-Authvora-CSRF` on mutating `/v1
 
 `route.ts` exports `GET`, `POST`, `PATCH`, `PUT`, and `DELETE`. The first call runs `migrate()`. `autoMigrate` stays false.
 
-Set `basePath` on `createAuthvoraHandler` when the App Router folder is not the site root and the handler should see `/v1/...` without that folder prefix. A catch-all route at `app/auth/[[...path]]` receives `/auth/v1/...`. Either strip `/auth` before the handler or set `basePath: '/auth'`.
+This example sets `basePath: '/auth'` so a catch-all at `app/auth/[[...path]]` receives `/auth/v1/...` and the handler sees `/v1/...`.
 
 ## Migrate and doctor
 
@@ -37,4 +37,4 @@ Run doctor before serving traffic. Its JSON redacts secrets.
 AUTHVORA_DATABASE_URL=sqlite::memory: AUTHVORA_MODE=test node --experimental-strip-types examples/next-app-router/server.ts --check
 ```
 
-`pnpm typecheck` includes `route.ts` and `server.ts`. The check calls `GET /v1/login-methods`.
+`pnpm typecheck` includes `route.ts` and `server.ts`. The check calls `GET /auth/v1/login-methods`.

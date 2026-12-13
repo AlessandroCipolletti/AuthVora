@@ -1,8 +1,8 @@
 # SDK API
 
-Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, and MCP OAuth are the methods below. `toPayvoraAuthenticate` is exported from the same module.
+Import `createAuthvora` from `authvora/server`. Password sessions, email verification, password reset, login-method discovery, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, and MCP OAuth are the methods below. `toPayvoraAuthenticate` is exported from the same module and from `authvora/types`.
 
-`createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code.
+`createTestContext()` from `authvora/testing` opens `sqlite::memory:` in test mode with `autoMigrate: true` and returns that instance plus a fake mailer, FakeOAuth, FakeWebAuthn, and `totpCode`. `createFakeMailer` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code. `createCookieJar()` stores `Set-Cookie` lines for the next request.
 
 Call `migrate()` before signup. `autoMigrate` defaults to false. `import.users`, `import.tenants`, and `import.members` upsert existing rows after migrate. They are documented with the CLI. Import does not mint a session.
 
@@ -12,7 +12,7 @@ Call `migrate()` before signup. `autoMigrate` defaults to false. `import.users`,
 
 `input`: `email`, `password`, optional `firstName`, `lastName`, `preferredLanguage`, `acceptedTermsAndPrivacy`.
 
-Returns an issued session, or throws `MFA_REQUIRED` when TOTP policy still requires a challenge. `termsAcceptedAt` is set when acceptance is true, including when `requireAcceptedTerms` is false. `emailVerifiedAt` is null unless `email-verification` is enabled and `skipEmailVerification` is true. With the feature on and skip off, signup also sends `email_verification` mail.
+Returns an issued session, or throws `MFA_REQUIRED` when TOTP policy still requires a challenge. `termsAcceptedAt` is set when acceptance is true, including when `requireAcceptedTerms` is false. `emailVerifiedAt` is null unless `email-verification` is enabled and `skipEmailVerification` is true. With the feature on and skip off, signup also sends `email_verification` mail. Signing up again with that same unverified active email rotates the token, sends another message, and returns a session for the same user when the password matches. The stored password stays the same. A different password is `EMAIL_IN_USE` and does not rotate the token. A verified duplicate is `EMAIL_IN_USE`. With login abuse protection on, a wrong password on that retry counts as a failed login, and an active lock returns `ACCOUNT_TEMPORARILY_LOCKED` instead of a session.
 
 ### `users.login(input, context?)`
 
@@ -207,9 +207,9 @@ Users preserve `id` and bcrypt `passwordHash` values. Emails are trimmed and low
 
 `enrichSession` may add fields. It cannot replace `accessToken`, `refreshToken`, `user`, or `sessionId`.
 
-`context` is `{ ip, userAgent, label }`. The HTTP handler fills it from `X-Forwarded-For`, `User-Agent`, and `X-Authvora-Session-Label`.
+`context` is `{ ip, userAgent, label }`. The HTTP handler fills `userAgent` and `label` from `User-Agent` and `X-Authvora-Session-Label`. It fills `ip` from the first `X-Forwarded-For` entry only when `trustProxy` is true.
 
-## `createAuthvoraHandler({ authvora, basePath?, csrf?, secure? })`
+## `createAuthvoraHandler({ authvora, basePath?, csrf?, secure?, trustProxy? })`
 
 From `authvora/http`. Returns `(request: Request) => Promise<Response>`. See [REST API](rest-api.md) and [Host integration](../agents/host-integration.md).
 

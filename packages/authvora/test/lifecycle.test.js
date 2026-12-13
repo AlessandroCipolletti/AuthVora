@@ -169,7 +169,7 @@ test('api keys rotate once, verify the founder, and reject a forged key', async 
 
 test('session list shows the current request and revoke leaves the other session', async () => {
   const auth = open({ features: ['tenancy'] })
-  const handler = createAuthvoraHandler({ authvora: auth })
+  const handler = createAuthvoraHandler({ authvora: auth, trustProxy: true })
   try {
     const signup = await bodyOf(
       await call(handler, 'POST', '/v1/signup', signupInput('ada@example.com'), {

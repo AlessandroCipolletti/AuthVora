@@ -169,7 +169,7 @@ test('a successful login clears the window and an old window decays', async () =
 
 test('a client IP lock blocks a different email from that address', async () => {
   const auth = open({ loginAbuse: { maxFailures: 2, windowMinutes: 15 } })
-  const handler = createAuthvoraHandler({ authvora: auth })
+  const handler = createAuthvoraHandler({ authvora: auth, trustProxy: true })
   try {
     await auth.users.signup(signupInput('ada@example.com'))
     await auth.users.signup(signupInput('grace@example.com'))
@@ -191,6 +191,28 @@ test('a client IP lock blocks a different email from that address', async () => 
     assert.equal(typeof body.retryAfterSeconds, 'number')
     assert.ok(body.retryAfterSeconds >= 1 && body.retryAfterSeconds <= 900)
     assert.equal(httpLocked.headers.get('retry-after'), String(body.retryAfterSeconds))
+
+    const seen = await post(handler, '/v1/login', { email: 'ada@example.com', password: PASSWORD }, {
+      'x-forwarded-for': '198.51.100.20, 10.0.0.1',
+    })
+    assert.equal(seen.status, 200)
+    const seenBody = await seen.json()
+    const rows = await auth.sessions.listForUser(seenBody.user.id)
+    assert.equal(rows.some((row) => row.ip === '198.51.100.20'), true)
+
+    const ignored = createAuthvoraHandler({ authvora: auth })
+    const spoofed = await post(ignored, '/v1/login', { email: 'spoof@example.com', password: 'wrong-password' }, {
+      'x-forwarded-for': '203.0.113.10, 10.0.0.1',
+    })
+    assert.equal(spoofed.status, 401)
+    assert.equal((await spoofed.json()).code, 'INVALID_CREDENTIALS')
+    const plain = await post(ignored, '/v1/login', { email: 'ada@example.com', password: PASSWORD }, {
+      'x-forwarded-for': '203.0.113.50, 10.0.0.1',
+    })
+    assert.equal(plain.status, 200)
+    const plainBody = await plain.json()
+    const plainRows = await auth.sessions.listForUser(plainBody.user.id)
+    assert.equal(plainRows.find((row) => row.id === plainBody.sessionId).ip, null)
   } finally {
     await auth.close()
   }

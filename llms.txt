@@ -79,5 +79,6 @@ Decisions below are accepted. Code that contradicts them needs a new ADR.
 - [0017 TOTP](adr/0017-totp.md) — enroll, `mfaToken`, recovery codes, policy
 - [0018 Email OTP](adr/0018-email-otp.md) — 6 digits, 5-minute TTL
 - [0019 MCP OAuth](adr/0019-mcp-oauth.md) — DCR, PKCE, rotating refresh, host continue hook
-- [0020 GitHub and Apple](adr/0020-github-and-apple.md) — Apple `form_post`; email requirements
+- [0020 GitHub and Apple](adr/0020-github-and-apple.md) — Apple `form_post`; email comes from the identity token
 - [0021 Threat model](adr/0021-threat-model.md) — assets, attackers, controls, residual risks; secure defaults win
+- [0022 Apple token email](adr/0022-apple-token-email.md) — identity-token email only; form JSON is the name
