@@ -2,25 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const ALLOWED = {
-  core: ['identity.test.js'],
-  'email-verification': ['email-verification.test.js'],
-  'password-reset': ['password-reset.test.js'],
-  'oauth-google': ['oauth.test.js'],
-  'oauth-facebook': ['oauth.test.js'],
-  'oauth-github': ['oauth.test.js'],
-  'oauth-apple': ['oauth.test.js'],
-  passkeys: ['passkeys.test.js'],
-  totp: ['totp.test.js'],
-  'email-otp': ['email-otp.test.js'],
-  tenancy: ['tenancy.test.js'],
-  'tenant-api-keys': ['lifecycle.test.js'],
-  'account-lifecycle': ['lifecycle.test.js'],
-  'admin-users': ['lifecycle.test.js'],
-  'login-abuse-protection': ['abuse.test.js'],
-  'mcp-oauth': ['mcp.test.js'],
-  webhooks: ['webhooks.test.js'],
-}
+const ALLOWED = JSON.parse(readFileSync(new URL('../../../scripts/capabilities-allowlist.json', import.meta.url), 'utf8'))
 
 test('tested capabilities match the allowlist and the agent copy', () => {
   const packageManifest = JSON.parse(readFileSync(new URL('../capabilities.json', import.meta.url), 'utf8'))

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "99999999-9999-4999-8999-999999999999",
+    "email": "argon.imported@example.com",
+    "passwords": [
+      {
+        "passwordHash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$RXhhbXBsZUhhc2hWYWx1ZQ",
+        "active": true
+      }
+    ]
+  }
+]

@@ -1,4 +1,5 @@
 import { isAuthvoraError, redactMessage } from '../errors.js'
+import { readImportFile } from './import-file.js'
 import { featureListReport } from '../features/list.js'
 import { readManifest } from '../manifest/index.js'
 import { openAuthvora } from './open.js'
@@ -38,6 +39,16 @@ export async function webhooksDeliverCommand(env: NodeJS.ProcessEnv, featuresFla
 
 export function manifestCommand() {
   return readManifest()
+}
+
+export async function importCommand(
+  env: NodeJS.ProcessEnv,
+  kind: 'users' | 'tenants' | 'members',
+  file: string,
+  featuresFlag?: string,
+) {
+  const body = readImportFile(file)
+  return withAuth(env, featuresFlag, (auth) => auth.import[kind](body))
 }
 
 export function commandError(error: unknown): { code: string; message: string; details?: Record<string, unknown> } {

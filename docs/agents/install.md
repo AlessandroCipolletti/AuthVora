@@ -1,0 +1,25 @@
+# Install
+
+AuthVora is an ESM package for Node `>=22.13`. The package name is `authvora`. There is no AuthVora account.
+
+```bash
+pnpm add authvora
+authvora init --dry-run
+authvora migrate
+authvora doctor --json
+```
+
+Imports:
+
+- `authvora/server`
+- `authvora/http`
+- `authvora/types`
+- `authvora/testing`
+- `authvora/manifest`
+- `authvora/mcp`
+
+Set `AUTHVORA_DATABASE_URL` to `sqlite:`, `postgres:` / `postgresql:`, or `mysql:` / `mariadb:`. Optional drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite`. `authvora migrate` creates `authvora_*` tables. Importing the package does not migrate.
+
+Payvora and Filevora are separate packages. A host may install both. See [coexistence with Payvora](coexistence-payvora.md) and [coexistence with Filevora](coexistence-filevora.md).
+
+Mount core auth from [host integration](host-integration.md). Existing user ids use [import](import.md).

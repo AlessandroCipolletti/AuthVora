@@ -20,7 +20,7 @@ await authvora.migrate()
 export const authHandler = createAuthvoraHandler({ authvora })
 ```
 
-Give the handler to the host's HTTP server as `(request: Request) => Promise<Response>`. `basePath` is an optional prefix, such as `/auth`, in front of `/v1/...`.
+Give the handler to the host's HTTP server as `(request: Request) => Promise<Response>`. `basePath` is an optional prefix, such as `/auth`, in front of `/v1/...`. `GET /v1/health` is public. It returns `{ ok, checks }` from doctor and omits config and secrets.
 
 `AUTHVORA_JWT_SECRET` must be high entropy. Outside test mode, signup, login, refresh, and verify refuse a missing or weak secret. `authvora doctor` fails production on that secret and only warns in development. Test mode is the only mode that accepts a short secret, and it is not a production setting.
 
@@ -145,3 +145,4 @@ Copy a mount from `examples/node-sqlite`, `examples/express-minimal`, `examples/
 - Do not hand-roll platform-admin user search. `admin-users` is `tested`. It has no billing fields.
 - Do not reimplement the MCP authorization server. `mcp-oauth` is `tested`.
 - Do not hand-roll signed outbound webhooks. `webhooks` is `tested`. See [Webhooks](webhooks.md).
+- Do not import legacy sessions or copy plaintext passwords into AuthVora. Preserve ids with `authvora import`. See [Import](import.md).

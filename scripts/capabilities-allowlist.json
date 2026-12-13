@@ -1,0 +1,19 @@
+{
+  "core": ["identity.test.js"],
+  "email-verification": ["email-verification.test.js"],
+  "password-reset": ["password-reset.test.js"],
+  "oauth-google": ["oauth.test.js"],
+  "oauth-facebook": ["oauth.test.js"],
+  "oauth-github": ["oauth.test.js"],
+  "oauth-apple": ["oauth.test.js"],
+  "passkeys": ["passkeys.test.js"],
+  "totp": ["totp.test.js"],
+  "email-otp": ["email-otp.test.js"],
+  "tenancy": ["tenancy.test.js"],
+  "tenant-api-keys": ["lifecycle.test.js"],
+  "account-lifecycle": ["lifecycle.test.js"],
+  "admin-users": ["lifecycle.test.js"],
+  "login-abuse-protection": ["abuse.test.js"],
+  "mcp-oauth": ["mcp.test.js"],
+  "webhooks": ["webhooks.test.js"]
+}

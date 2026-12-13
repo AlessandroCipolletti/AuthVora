@@ -67,5 +67,13 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `INVITE_NOT_ALLOWED` | 403 | `canInviteMembers` did not return true |
 | `ALREADY_MEMBER` | 409 | That email already belongs to a member |
 | `CANNOT_REMOVE_OWNER` | 400 | An owner cannot be removed. Demote the member first. The founder stays an owner |
+| `DATABASE_UNREACHABLE` | 503 | The database did not open, or a query failed. HTTP uses the message `Request failed.` An unexpected handler failure uses the same code with HTTP 500 |
+| `MIGRATION_FAILED` | 500 | `migrate` or `autoMigrate` threw. HTTP uses the message `Request failed.` |
+| `UNSUPPORTED_DATABASE` | 400 | The database URL scheme is not sqlite, postgres, postgresql, mysql, or mariadb, or a sqlite URL has no file path |
+| `UNKNOWN_FEATURE` | 400 | The feature id is not in the registry |
+| `UNSUPPORTED_FEATURE` | 400 | The id is `oauth-discord`, `email-change`, or `saml-sso` |
+| `FEATURE_DEPENDENCY_MISSING` | 400 | A selected feature requires another feature that is off. `tenant-api-keys` requires `tenancy` |
+
+Import uses codes that already exist. `INVALID_INPUT` is a bad file, a session field, a plaintext password, a non-bcrypt hash, or an OAuth row without a subject. `EMAIL_IN_USE` means that email belongs to a different id. `OAUTH_IDENTITY_IN_USE` means that provider subject belongs to another user. `FEATURE_DISABLED` means tenants, members, or OAuth identities need a feature that is off. `MIGRATIONS_PENDING` means `authvora migrate` has not created the tables. `TENANT_NOT_FOUND` means a membership names an unknown tenant. Import does not add error codes.
 
 `authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.

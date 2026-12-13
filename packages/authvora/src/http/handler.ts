@@ -54,6 +54,7 @@ async function route(
   body: unknown,
   base: string,
 ): Promise<Response> {
+  if (path === '/v1/health') return healthHttp(authvora, request)
   if (path === '/.well-known/oauth-authorization-server' || path.startsWith('/mcp/oauth/')) {
     return mcpHttp(authvora, request, path, body, base)
   }
@@ -805,6 +806,25 @@ function record(body: unknown): Record<string, unknown> {
     throw new AuthvoraError('INVALID_INPUT', 'Request body must be a JSON object.')
   }
   return body as Record<string, unknown>
+}
+
+async function healthHttp(authvora: Authvora, request: Request): Promise<Response> {
+  if (request.method.toUpperCase() !== 'GET') {
+    return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+  }
+  const report = await authvora.doctor()
+  return json(
+    {
+      ok: report.ok,
+      checks: report.checks.map((check) => ({
+        id: check.id,
+        ok: check.ok,
+        severity: check.severity,
+        code: check.code,
+      })),
+    },
+    report.ok ? 200 : 503,
+  )
 }
 
 function json(body: unknown, status: number, cookies: string[] = [], extra: Record<string, string> = {}): Response {

@@ -39,6 +39,7 @@ import type { FeatureId } from '../features/registry.js'
 import { openDriver } from '../storage/driver.js'
 import { readMigrationStatus, runMigrations, type FeatureMigrationReport } from '../storage/migrations.js'
 import { AuthvoraStore } from '../storage/store.js'
+import { ImportService, type ImportReport } from '../import/service.js'
 import { connectionFailure, runDoctor, type DoctorReport } from './doctor.js'
 
 export type { DoctorReport } from './doctor.js'
@@ -47,6 +48,8 @@ export type { FeatureMigrationReport } from '../storage/migrations.js'
 export interface MigrateResult extends FeatureMigrationReport {
   changed: string[]
 }
+
+export type { ImportReport } from '../import/service.js'
 
 export interface SessionTransport {
   authMode: AuthMode
@@ -168,6 +171,12 @@ export class Authvora {
     verifySignature: (input: VerifyWebhookSignatureInput) => boolean
   }
 
+  readonly import: {
+    users: (input: unknown) => Promise<ImportReport>
+    tenants: (input: unknown) => Promise<ImportReport>
+    members: (input: unknown) => Promise<ImportReport>
+  }
+
   readonly oauth: {
     status: (provider: string) => OAuthProviderStatus
     authorize: (provider: string, input?: OAuthAuthorizeInput) => Promise<{ authorizationUrl: string }>
@@ -197,6 +206,7 @@ export class Authvora {
     const runApiKeys = <T>(fn: (apiKeys: ApiKeyService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withApiKeys(fn))
     const runMcp = <T>(fn: (mcp: McpOAuthService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withMcp(fn))
     const runWebhooks = <T>(fn: (webhooks: WebhookService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withWebhooks(fn))
+    const runImport = <T>(fn: (importer: ImportService) => Promise<T>): Promise<T> => this.#enqueue(() => this.#withImport(fn))
     this.users = {
       signup: (input, context) => run((service) => service.signup(input, context)),
       login: (input, context) => run((service) => service.login(input, context)),
@@ -290,6 +300,11 @@ export class Authvora {
       deleteEndpoint: (id) => runWebhooks((webhooks) => webhooks.deleteEndpoint(id)),
       deliverDue: () => runWebhooks((webhooks) => webhooks.deliverDue()),
       verifySignature: (input) => verifyWebhookSignature(input),
+    }
+    this.import = {
+      users: (input) => runImport((importer) => importer.users(input)),
+      tenants: (input) => runImport((importer) => importer.tenants(input)),
+      members: (input) => runImport((importer) => importer.members(input)),
     }
     this.oauth = {
       status: (provider) => oauthStatus(this.#config, provider),
@@ -447,6 +462,11 @@ export class Authvora {
     const store = await this.#readyStore()
     const identity = new IdentityService(store, this.#config)
     return fn(new McpOAuthService(store, this.#config, identity))
+  }
+
+  async #withImport<T>(fn: (importer: ImportService) => Promise<T>): Promise<T> {
+    const store = await this.#readyStore()
+    return fn(new ImportService(store, this.#config))
   }
 
   async #withOAuth<T>(fn: (oauth: OAuthService) => Promise<T>): Promise<T> {

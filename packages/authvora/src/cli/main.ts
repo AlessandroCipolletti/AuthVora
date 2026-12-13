@@ -1,7 +1,7 @@
-import { commandError, disableFeatureCommand, doctorCommand, enableFeaturesCommand, featuresListCommand, initCommand, inspectCommand, manifestCommand, migrateCommand, migrateStatusCommand, webhooksDeliverCommand } from './commands.js'
+import { commandError, disableFeatureCommand, doctorCommand, enableFeaturesCommand, featuresListCommand, importCommand, initCommand, inspectCommand, manifestCommand, migrateCommand, migrateStatusCommand, webhooksDeliverCommand } from './commands.js'
 import { AuthvoraError } from '../errors.js'
 
-const VALUE_FLAGS = new Set(['--features', '--recipe', '--cwd'])
+const VALUE_FLAGS = new Set(['--features', '--recipe', '--cwd', '--file'])
 const BOOLEAN_FLAGS = new Set(['--json', '--apply', '--plan', '--force', '--dry-run', '--help', '-h'])
 
 const HELP = `authvora
@@ -18,6 +18,7 @@ Usage:
   authvora features disable <id> [--plan | --apply]
   authvora migrate
   authvora migrate status
+  authvora import users|tenants|members --file <path>
   authvora webhooks deliver
   authvora --help
 
@@ -30,6 +31,7 @@ Flags:
   --features <ids>   Replaces AUTHVORA_FEATURES for this command. init also writes these ids into .env.authvora.example
   --recipe <name>    node, express, nest, or next
   --cwd <dir>        Directory for inspect and init
+  --file <path>      JSON or NDJSON for authvora import
 
 Environment:
   AUTHVORA_DATABASE_URL   sqlite:, postgres:, postgresql:, mysql:, or mariadb:
@@ -42,6 +44,7 @@ Importing the package does not migrate. autoMigrate defaults to false.
 features enable --plan lists tables, routes, and the AUTHVORA_FEATURES line. --apply migrates.
 features disable does not drop tables. --apply is rejected. Remove the id from AUTHVORA_FEATURES after the plan says blocked is false.
 authvora webhooks deliver sends due signed deliveries. It needs the webhooks feature and AUTHVORA_WEBHOOK_ENCRYPTION_KEY.
+authvora import upserts users, tenants, or members and preserves ids and bcrypt hashes. It does not migrate, and it does not import sessions. Run authvora migrate first. Tenants and members need the tenancy feature. OAuth identities need an oauth feature.
 inspect reports the package manager, framework, and whether payvora or filevora is installed. It does not print secret values.
 doctor JSON redacts database passwords, the JWT secret, the TOTP pepper, OAuth client secrets, and the webhook encryption key.
 The JWT sample written by init is a weak secret. Replace it before doctor can succeed in production.
@@ -131,6 +134,15 @@ export async function main(argv: string[]): Promise<number> {
     if (command === 'doctor') {
       const report = await doctorCommand(env, featuresFlag)
       return print(report, report.ok ? 0 : 1)
+    }
+    if (command === 'import') {
+      if (action !== 'users' && action !== 'tenants' && action !== 'members') {
+        return print({ code: 'INVALID_INPUT', message: 'Unknown import command. Use users, tenants, or members.' }, 1)
+      }
+      const file = parsed.options['--file']
+      if (!file) throw new AuthvoraError('INVALID_INPUT', '--file is required.')
+      if (rest.length > 0) throw new AuthvoraError('INVALID_INPUT', 'Unexpected arguments.')
+      return print(await importCommand(env, action, file, featuresFlag), 0)
     }
     if (command === 'webhooks' && action === 'deliver') return print(await webhooksDeliverCommand(env, featuresFlag), 0)
     if (command === 'webhooks') return print({ code: 'INVALID_INPUT', message: 'Unknown webhooks command. Use authvora webhooks deliver.' }, 1)

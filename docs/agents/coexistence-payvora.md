@@ -6,7 +6,7 @@ AuthVora does not import Payvora. Payvora does not import AuthVora. A host may i
 
 - Packages and binaries stay separate: `authvora` and `payvora`.
 - Environment prefixes stay separate: `AUTHVORA_*` and `PAYVORA_*`.
-- The same database URL is allowed. AuthVora will migrate `authvora_*` tables. Payvora migrates `payvora_*` tables. Each SDK uses its own migration command. Neither migrates on import.
+- The same database URL is allowed. AuthVora migrates `authvora_*` tables. Payvora migrates `payvora_*` tables. Each SDK uses its own migration command. Neither migrates on package import. `authvora import` writes AuthVora rows only.
 - Mount each HTTP handler on its own prefix.
 - Recommended billing link: Payvora `accountId` equals the AuthVora `tenantId`. The host calls Payvora. `toPayvoraAuthenticate` from `authvora/server` maps `{ user, tenantId, role, isFounder }` to `{ accountId, isOwner, isAdmin }`. `isOwner` is the tenant owner or the founder. `isAdmin` is `user.isAdmin` only. It is not a Payvora client.
 - `transferFounder` does not call Payvora. The host may do that in `onFounderTransferred`.

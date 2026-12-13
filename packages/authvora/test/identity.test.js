@@ -540,3 +540,35 @@ test('signup gates and pending migrations', async () => {
     (error) => error.code === 'INVALID_CONFIG',
   )
 })
+
+test('health is a public doctor subset and omits secrets', async () => {
+  const pending = open({ autoMigrate: false, authMode: 'cookie' })
+  const pendingHandler = createAuthvoraHandler({ authvora: pending })
+  try {
+    const unhealthy = await pendingHandler(new Request('http://127.0.0.1/v1/health'))
+    const unhealthyBody = await unhealthy.json()
+    assert.equal(unhealthy.status, 503)
+    assert.equal(unhealthyBody.ok, false)
+    assert.equal(unhealthyBody.checks.some((check) => check.code === 'MIGRATIONS_PENDING'), true)
+    assert.equal('config' in unhealthyBody, false)
+    assert.equal(JSON.stringify(unhealthyBody).includes(SECRET), false)
+    const posted = await pendingHandler(new Request('http://127.0.0.1/v1/health', { method: 'POST' }))
+    assert.equal(posted.status, 405)
+  } finally {
+    await pending.close()
+  }
+
+  const auth = open({ authMode: 'cookie' })
+  const handler = createAuthvoraHandler({ authvora: auth })
+  try {
+    const healthy = await handler(new Request('http://127.0.0.1/v1/health'))
+    const body = await healthy.json()
+    assert.equal(healthy.status, 200)
+    assert.equal(body.ok, true)
+    assert.equal(body.checks.some((check) => check.code === 'DATABASE_REACHABLE' && check.ok === true), true)
+    assert.equal(body.checks.every((check) => check.detail === undefined), true)
+    assert.equal(JSON.stringify(body).includes(SECRET), false)
+  } finally {
+    await auth.close()
+  }
+})

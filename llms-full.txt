@@ -1,0 +1,78 @@
+# AuthVora full index
+
+Single-file reference for coding agents integrating `authvora` (TypeScript/Node.js self-hosted identity and tenancy SDK). Trust `docs/agents/capabilities.json` over prose. There is no AuthVora account and no hosted control plane.
+
+## Fit / not a fit
+
+- **Good fit**: Self-hosted TypeScript/Node `>=22.13` apps that need users, sessions, selectable login methods, tenants, tenant API keys, an MCP authorization server, or signed webhooks in the host database.
+- **Not a fit**: A hosted identity cloud, login UI components, billing, file upload or processing, SAML, email change, or Discord OAuth.
+- **Payvora**: Plans, Stripe, credits, trials, and checkout. Do not import Payvora. Map `accountId` to the AuthVora `tenantId`.
+- **Filevora**: Uploads and processing. Do not import Filevora. Pass the AuthVora user id and tenant id into the host's Filevora authenticate callback.
+
+## Integration steps
+
+1. **Install**: `pnpm add authvora`. Optional drivers: `pg`, `mysql2`, `better-sqlite3`.
+2. **Scaffold**: `authvora inspect`, then `authvora init --dry-run`, then `authvora init --apply`.
+3. **Migrate**: `AUTHVORA_DATABASE_URL=... authvora migrate`. Importing the package does not migrate. `autoMigrate` defaults to false.
+4. **Mount**: `createAuthvora` from `authvora/server` and `createAuthvoraHandler` from `authvora/http`. Browser hosts use `authMode: 'cookie'` and `X-Authvora-CSRF`. API clients use `bearer`.
+5. **Verify**: `authvora doctor --json` before production. Replace the sample JWT secret. It is weak. `GET /v1/health` is the public subset: `{ ok, checks }`, with no config or secrets.
+6. **Existing rows**: `authvora import users|tenants|members --file`. Preserve ids and bcrypt hashes. Do not import sessions.
+
+## Key APIs
+
+- `authvora/server`: `createAuthvora`, `users`, `sessions`, `email`, `password`, `loginMethods`, `oauth`, `passkeys`, `totp`, `emailOtp`, `tenants`, `apiKeys`, `admin`, `mcp`, `webhooks`, `import`, `toPayvoraAuthenticate`, `verifyWebhookSignature`.
+- `authvora/http`: `createAuthvoraHandler({ authvora })`.
+- `authvora/testing`: `createFakeMailer`, `createFakeOAuth`, `createFakeWebAuthn`, `totpCode`. No network.
+- `authvora/mcp`: PKCE and authorize URL helpers. The authorization server itself is `mcp-oauth` inside the SDK. Do not reimplement it.
+- `authvora/manifest`: `readManifest`.
+
+## Login and MFA
+
+`AUTHVORA_LOGIN_METHODS` defaults to `password`. Discovery is `GET /v1/login-methods`. Methods: `password`, `google`, `facebook`, `github`, `apple`, `passkey`, `email_otp`. A listed method whose feature is off is a startup error.
+
+Email OTP codes are 6 digits and expire after 5 minutes. TOTP is the MFA second factor (`off`, `optional`, or `required`). `mfaToken` is not an access token. Recovery codes are shown once.
+
+## Tenancy, MCP, webhooks
+
+The API noun is tenant. Invite tokens are hashed. Tenant API keys are one `avk_` secret, shown once. `mcp-oauth` is the OAuth authorization server for a CLI or MCP client (PKCE S256, rotating refresh). `webhooks` signs a database outbox. Redis is not required. `authvora webhooks deliver` drains it.
+
+## Environment
+
+- **Required for production core**: `AUTHVORA_DATABASE_URL`, `AUTHVORA_JWT_SECRET` (high entropy).
+- **Selection**: `AUTHVORA_FEATURES`, `AUTHVORA_LOGIN_METHODS`.
+- **Do not set in production**: `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE`, `AUTHVORA_SKIP_EMAIL_VERIFICATION`.
+
+## Stop conditions
+
+Stop and tell the user before:
+
+- Adding a hosted AuthVora cloud or a required control plane
+- Implementing billing (use Payvora) or a file pipeline (use Filevora)
+- Adding login UI to this package
+- Reimplementing sessions, OAuth, passkeys, TOTP, email OTP, tenancy, or the MCP authorization server when that feature is `tested`
+- Importing legacy sessions or plaintext passwords
+- Storing access tokens in `localStorage` for cookie mode
+- Publishing the package
+
+## Reading list
+
+- skills/authvora/SKILL.md
+- docs/agents/host-integration.md
+- docs/agents/install.md
+- docs/agents/init.md
+- docs/agents/testing.md
+- docs/agents/decision-guide.md
+- docs/agents/security.md
+- docs/agents/capabilities.json
+- docs/limitations.md
+- docs/stability.md
+- docs/releasing.md
+- SECURITY.md
+- docs/reference/sdk-api.md
+- docs/reference/rest-api.md
+- docs/reference/errors.md
+- docs/reference/events.md
+- docs/reference/cli.md
+- docs/reference/adapter-contracts.md
+- docs/guides/import-existing-users.md
+- adr/0021-threat-model.md

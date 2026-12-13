@@ -4,7 +4,7 @@ v1 feature ids. The registry is the only assignment of tables, routes, events, c
 
 `core` is always on. `authvora migrate` creates its tables. See [Storage and migrations](guides/storage-and-migrations.md). OAuth features share one baseline. `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` each have a version 1 baseline. `account-lifecycle` and `admin-users` record an empty baseline because they use columns that already exist. Login methods are a second gate ([ADR 0015](../adr/0015-login-methods.md)): a listed method whose feature is off is a startup error.
 
-| Feature id | Planned role | ADR |
+| Feature id | Role | ADR |
 | --- | --- | --- |
 | `core` | Users, passwords, sessions, open or invite-only signup, terms gate, migrations, feature rows, audit. **Tested** for password signup and sessions. `GET /v1/sessions` and `DELETE /v1/sessions` are mounted | [0004](../adr/0004-session-and-cookies.md), [0006](../adr/0006-feature-selection.md) |
 | `email-verification` | Single-use verification token hashes, grace, and the lockout signal. **Tested.** See [Email verification](agents/email-verification.md) | [0007](../adr/0007-host-hooks.md) |

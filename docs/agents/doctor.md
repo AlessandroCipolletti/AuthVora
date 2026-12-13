@@ -21,4 +21,6 @@ Checks:
 
 The report includes `config` from `redactConfig`. Sqlite file URLs are shown. A postgres or mysql URL is `redacted`, including when the database name ends in `.sqlite`. A URL with a user or a password query is `redacted`. Every other database URL is `redacted`. The JWT secret is only `hasJwtSecret`. The TOTP pepper is only `hasTotpPepper`. The webhook encryption key is only `hasWebhookEncryptionKey`. MCP public settings and the webhook delivery flags are included and are not secrets. OAuth client secrets and the Apple private key are omitted. Do not log session tokens, password hashes, client secrets, endpoint secrets, or the raw JWT, pepper, or webhook keys next to this report.
 
+`GET /v1/health` is the public subset of this report: `{ ok, checks }` with `{ id, ok, severity, code }` only. It is 503 when `ok` is false. It does not include config, secrets, table names, or check details, and it does not require a session. The CLI report is the full document.
+
 `authvora features list` does not need a database. `features enable <ids> --plan` lists tables and routes and does not migrate. `--apply` migrates. `features disable --apply` is rejected and does not drop tables. `--features` replaces `AUTHVORA_FEATURES` for that command. See [CLI](../reference/cli.md).

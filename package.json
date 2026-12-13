@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "pnpm --filter ./packages/authvora test",
     "check:branding": "node scripts/check-branding.js",
-    "ci": "pnpm typecheck && pnpm lint && pnpm test && pnpm check:branding && pnpm run recipes",
+    "manifest:check": "node scripts/manifest-check.mjs",
+    "ci": "pnpm typecheck && pnpm lint && pnpm test && pnpm check:branding && pnpm manifest:check && pnpm run recipes",
     "recipes": "node scripts/recipes.mjs",
     "authvora": "node packages/authvora/bin/authvora.js",
     "prepare": "husky"

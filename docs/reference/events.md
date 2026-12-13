@@ -1,6 +1,6 @@
 # Events
 
-`onEvent` receives objects with `schemaVersion: 1`. Payloads carry ids and the event name. They do not carry tokens, password hashes, or the JWT secret.
+`onEvent` receives objects with `schemaVersion: 1`. Payloads carry ids and the event name. They do not carry tokens, password hashes, or the JWT secret. `authvora import` does not emit these events.
 
 | Event | When | Extra fields |
 | --- | --- | --- |

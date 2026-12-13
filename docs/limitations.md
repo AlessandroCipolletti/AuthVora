@@ -15,7 +15,8 @@ Decisions: [ADR 0009](../adr/0009-no-ui-no-hosted-control-plane.md), [ADR 0002](
 - **File pipeline.** Uploads, processing, and delivery are Filevora. AuthVora does not import Filevora.
 - **Redis.** Not required. OAuth state, one-time codes, abuse counters, and the webhook outbox use the host database.
 - **Asymmetric JWT.** Access and refresh tokens are HS256. See residual risks below.
-- **Argon2id passwords.** v1 hashes and imports bcrypt so existing hashes keep working.
+- **Argon2id passwords.** v1 hashes and imports bcrypt so existing hashes keep working. Other algorithms are rejected. Plaintext passwords are not hashed on import.
+- **Session import.** Legacy sessions, refresh tokens, and access tokens are not imported. Users sign in again. A dual-read window is a host choice. AuthVora does not read the legacy cookie.
 - **Bundled CAPTCHA.** Optional host hook `captchaVerify` only.
 
 ## Residual security risks

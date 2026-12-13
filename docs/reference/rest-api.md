@@ -1,6 +1,6 @@
 # REST API
 
-`createAuthvoraHandler` mounts these routes. Email, password, passkey, TOTP, email OTP, tenancy, tenant API key, export, admin, and webhook routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. MCP routes return `FEATURE_DISABLED` when `mcp-oauth` is off.
+`createAuthvoraHandler` mounts these routes. Import is not an HTTP route. Use `authvora import`. See [CLI](cli.md). Email, password, passkey, TOTP, email OTP, tenancy, tenant API key, export, admin, and webhook routes return `FEATURE_DISABLED` or `LOGIN_METHOD_DISABLED` when that feature or method is off. OAuth routes are mounted for Google, Facebook, GitHub, and Apple. MCP routes return `FEATURE_DISABLED` when `mcp-oauth` is off.
 
 | Method | Path | Auth | Success |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@
 | `POST` | `/v1/password/request-reset` | Public | 200 `{ message }`, same text for every email. Requires `password-reset` |
 | `POST` | `/v1/password/reset` | Public token | 200 `{ ok: true }`. Requires `password-reset` |
 | `GET` | `/v1/login-methods` | Public | 200 discovery. See [Login methods](../agents/login-methods.md) |
+| `GET` | `/v1/health` | Public | 200 `{ ok, checks }` when doctor has no error. 503 when an error check fails. Each check is `{ id, ok, severity, code }`. No config, secrets, table names, or check details. Does not require a session or `X-Authvora-CSRF` |
 | `GET` | `/v1/oauth/:provider/status` | Public | 200 `{ provider, enabled, configured }` |
 | `GET` | `/v1/oauth/:provider/authorize` | Public, or an access token to link | 302 to the provider |
 | `GET`, `POST` | `/v1/oauth/:provider/callback` | Provider redirect | 200 `{ exchangeCode, provider, state }` or 302 to an allowlisted `returnUrl` |

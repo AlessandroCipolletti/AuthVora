@@ -1,15 +1,26 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
 import { createAuthvoraHandler } from 'authvora/http'
 import { createPkce, mcpAuthorizeUrl, readAuthorizationRedirect } from 'authvora/mcp'
 import { createAuthvora, verifyWebhookSignature } from 'authvora/server'
 import { createFakeMailer, createFakeOAuth, createFakeWebAuthn, totpCode } from 'authvora/testing'
 
 const SECRET = 'recipe-jwt-secret-with-enough-entropy-01'
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const APPLE_KEY = applePrivateKey()
+
+function applePrivateKey() {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' })
+  if (typeof pem !== 'string') throw new Error('apple')
+  return pem
+}
 
 function base(extra) {
   return {
@@ -220,26 +231,29 @@ async function loginMethods() {
   }
 }
 
-async function fakeGoogleLogin() {
+async function fakeOAuthLogin(provider) {
   const fake = createFakeOAuth()
-  fake.identify('google', {
-    subject: 'google-subject-1',
-    email: 'ada@example.com',
-    emailVerified: true,
-    givenName: 'Ada',
-    familyName: 'Lovelace',
-  })
+  const profile = provider === 'github'
+    ? { subject: `${provider}-subject-1`, email: 'ada@example.com', emailVerified: true, name: 'Ada Lovelace' }
+    : { subject: `${provider}-subject-1`, email: 'ada@example.com', emailVerified: true, givenName: 'Ada', familyName: 'Lovelace' }
+  fake.identify(provider, profile)
+  const redirectUri = `https://app.example/oauth/${provider}/callback`
+  const client = provider === 'apple'
+    ? { clientId: 'apple.client', teamId: 'TEAMID123', keyId: 'KEYID12345', privateKey: APPLE_KEY, redirectUri }
+    : { clientId: `${provider}-client`, clientSecret: `${provider}-secret`, redirectUri }
+  const hosts = {
+    google: 'https://accounts.google.com/',
+    facebook: 'https://www.facebook.com/',
+    github: 'https://github.com/',
+    apple: 'https://appleid.apple.com/',
+  }
   const auth = createAuthvora(
     base({
-      features: ['oauth-google'],
-      loginMethods: ['google'],
+      features: [`oauth-${provider}`],
+      loginMethods: [provider],
       oauth: {
         returnUrls: ['https://app.example/done'],
-        google: {
-          clientId: 'google-client',
-          clientSecret: 'google-secret',
-          redirectUri: 'https://app.example/oauth/google/callback',
-        },
+        [provider]: client,
         transport: fake.transport,
       },
     }),
@@ -247,21 +261,21 @@ async function fakeGoogleLogin() {
   try {
     const handler = createAuthvoraHandler({ authvora: auth })
     const started = await handler(
-      new Request('http://127.0.0.1/v1/oauth/google/authorize?acceptedTermsAndPrivacy=true'),
+      new Request(`http://127.0.0.1/v1/oauth/${provider}/authorize?acceptedTermsAndPrivacy=true`),
     )
     if (started.status !== 302) throw new Error('authorize')
     const location = started.headers.get('location')
-    if (!location || !location.startsWith('https://accounts.google.com/')) throw new Error('authorize')
+    if (!location || !location.startsWith(hosts[provider])) throw new Error('authorize')
     const state = new URL(location).searchParams.get('state')
     if (!state) throw new Error('authorize')
     const callback = await handler(
-      new Request(`http://127.0.0.1/v1/oauth/google/callback?code=auth-code&state=${encodeURIComponent(state)}`),
+      new Request(`http://127.0.0.1/v1/oauth/${provider}/callback?code=auth-code&state=${encodeURIComponent(state)}`),
     )
     if (callback.status !== 200) throw new Error('callback')
     const pending = await callback.json()
-    if (!pending.exchangeCode || pending.provider !== 'google') throw new Error('callback')
+    if (!pending.exchangeCode || pending.provider !== provider) throw new Error('callback')
     const exchanged = await handler(
-      new Request('http://127.0.0.1/v1/oauth/google/exchange', {
+      new Request(`http://127.0.0.1/v1/oauth/${provider}/exchange`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: pending.exchangeCode }),
@@ -871,12 +885,37 @@ async function webhookDelivery() {
   }
 }
 
+async function importExisting() {
+  const dir = path.join(repoRoot, 'packages/authvora/test/fixtures/import')
+  const auth = createAuthvora(base({ features: ['oauth-google', 'tenancy'], loginMethods: ['password'] }))
+  try {
+    const users = JSON.parse(readFileSync(path.join(dir, 'users.json'), 'utf8'))
+    const tenants = JSON.parse(readFileSync(path.join(dir, 'tenants.json'), 'utf8'))
+    const members = JSON.parse(readFileSync(path.join(dir, 'members.json'), 'utf8'))
+    const imported = await auth.import.users(users)
+    if (imported.created !== 2 || imported.updated !== 0) throw new Error('import')
+    const again = await auth.import.users(users)
+    if (again.created !== 0 || again.updated !== 2) throw new Error('import')
+    if ((await auth.import.tenants(tenants)).created !== 1) throw new Error('import')
+    if ((await auth.import.members(members)).created !== 2) throw new Error('import')
+    const userId = '11111111-1111-4111-8111-111111111111'
+    if ((await auth.sessions.listForUser(userId)).length !== 0) throw new Error('import')
+    const session = await auth.users.login({ email: 'ada.imported@example.com', password: 'Password1' })
+    if (session.user.id !== userId) throw new Error('import')
+  } finally {
+    await auth.close()
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
   ['request-reset', requestReset],
   ['login-methods', loginMethods],
-  ['fake-google-login', fakeGoogleLogin],
+  ['fake-google-login', () => fakeOAuthLogin('google')],
+  ['fake-facebook-login', () => fakeOAuthLogin('facebook')],
+  ['fake-github-login', () => fakeOAuthLogin('github')],
+  ['fake-apple-login', () => fakeOAuthLogin('apple')],
   ['passkey-login', passkeyLogin],
   ['totp-enroll-and-verify', totpEnrollAndVerify],
   ['email-otp-login', emailOtpLogin],
@@ -887,6 +926,7 @@ const scenarios = [
   ['cookie-csrf', cookieCsrf],
   ['mcp-loopback', mcpLoopback],
   ['webhook-delivery', webhookDelivery],
+  ['import-existing', importExisting],
 ]
 
 for (const [name, run] of scenarios) {

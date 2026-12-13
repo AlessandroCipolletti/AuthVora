@@ -1,0 +1,22 @@
+# Stability
+
+The public contract is [ADR 0010](../adr/0010-stability-semver.md). The package version today is `0.0.0`. It is not published. From the first `1.0.0`, semantic versioning covers:
+
+- Public exports and their TypeScript types: `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, `authvora/mcp`
+- HTTP routes, methods, and JSON shapes
+- Error codes and HTTP statuses
+- In-process events and webhook bodies at `schemaVersion: 1`
+- `AUTHVORA_*` names and documented config fields
+- CLI commands, flags, and JSON output
+- The capability manifest schema
+- Tables created by `authvora migrate` (forward-only, additive in a minor, safe to rerun)
+
+Semantic versioning does not cover `src/` internals, human-readable log text, or unsupported ids (`oauth-discord`, `email-change`, `saml-sso`).
+
+A deprecated export, route, flag, or field keeps working for at least one minor release. `authvora doctor` warns. Removal waits for the next major.
+
+Node.js `>=22.13` is the engine floor. Raising it is a major change.
+
+No v1 feature is experimental. Unsupported work is listed in [limitations](limitations.md). Runtime and database support is in [compatibility](compatibility.md).
+
+`0.x` may change behavior that an Accepted ADR does not lock. Changing an Accepted ADR requires a new ADR.

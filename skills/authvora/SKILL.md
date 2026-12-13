@@ -20,7 +20,8 @@ Password signup/login — use AuthVora.
 5. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
 6. API clients use the default `bearer` mode.
 7. Add product fields in `enrichSession`. Keep the JWT to ids only.
-8. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, and `webhook-delivery`, or follow the same calls in host tests.
+8. Existing rows: `authvora migrate`, then `authvora import users`, `authvora import tenants`, and `authvora import members` with `--file`. Preserve ids and bcrypt hashes. Do not import sessions, plaintext passwords, or token secrets. See [Import](../../docs/agents/import.md).
+9. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `fake-facebook-login`, `fake-github-login`, `fake-apple-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, `webhook-delivery`, and `import-existing`, or follow the same calls in host tests.
 
 With email verification off, signup leaves `emailVerifiedAt` null. With it on, pass `sendMail` (or `createFakeMailer` in tests) and confirm the token from the message. See [email verification](../../docs/agents/email-verification.md) and [password reset](../../docs/agents/password-reset.md).
 
@@ -57,11 +58,13 @@ Stop and tell the user when the request needs any of these:
 - Hand-rolled email verification, grace lockout, or password reset when those features are `tested`
 - Hand-rolled Google, Facebook, GitHub, or Apple sign-in when those features are `tested`
 - Reimplementing the MCP OAuth authorization server. `mcp-oauth` is `tested`. Use AuthVora
+- Hand-rolled webhook signing or an unsigned HTTP callback when `webhooks` is `tested`
 - Hand-rolled passkeys, TOTP, or email OTP when those features are `tested`
 - A host organization or workspace table. Use AuthVora tenancy. The API noun is tenant. See [tenancy](../../docs/agents/tenancy.md)
 - A hand-rolled tenant API key, account delete, or admin user search when those features are `tested`
 - A hand-rolled login, reset, or OTP rate limiter when `login-abuse-protection` is `tested`
-- Importing legacy sessions or copying raw tokens into AuthVora tables ([ADR 0013](../../adr/0013-import-uuids.md))
+- Importing legacy sessions, plaintext passwords, or copying raw tokens into AuthVora tables ([ADR 0013](../../adr/0013-import-uuids.md))
+- Reimplementing signup, sessions, tenancy, or the MCP authorization server in the host when the matching feature is `tested`
 - Matching OAuth users by email alone ([ADR 0005](../../adr/0005-oauth-identity.md))
 - Storing access tokens in `localStorage` for cookie mode ([ADR 0012](../../adr/0012-csrf-and-auth-modes.md))
 - Publishing the `authvora` package (maintainer action only)

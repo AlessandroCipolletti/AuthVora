@@ -4,7 +4,7 @@ Import `createAuthvora` from `authvora/server`. Password sessions, email verific
 
 `createFakeMailer` from `authvora/testing` records `sendMail` payloads for tests and recipes. `createFakeOAuth()` answers the four providers without the network. Pass `transport: fake.transport` on `oauth`. Production rejects that transport. `createFakeWebAuthn({ origin })` signs passkey ceremonies. `totpCode(base32Secret, now, windowStep)` returns a TOTP code.
 
-Call `migrate()` before signup. `autoMigrate` defaults to false.
+Call `migrate()` before signup. `autoMigrate` defaults to false. `import.users`, `import.tenants`, and `import.members` upsert existing rows after migrate. They are documented with the CLI. Import does not mint a session.
 
 ## `users`
 
@@ -60,7 +60,11 @@ Session metadata: id, expiry, disabled, revokedAt, ip, userAgent, label, timesta
 
 ### `sessions.revoke(sessionId, context?)`
 
-Revokes one session. `DELETE /v1/sessions/:id` revokes a session only when it belongs to the caller. Another user's session is `NOT_FOUND`.
+Revokes one session by id. This does not check which user owns it. Host HTTP uses `revokeForUser`.
+
+### `sessions.revokeForUser(userId, sessionId, context?)`
+
+Revokes that session when it belongs to `userId`. Another user's session is `NOT_FOUND`. `DELETE /v1/sessions/:id` uses this. A disabled session returns `{ revoked: false }`.
 
 ### `sessions.revokeAllForUser(userId, options?, context?)`
 
@@ -175,6 +179,18 @@ Present on every instance. Calls throw `FEATURE_DISABLED` until `webhooks` is en
 `upsertEndpoint({ url, events, enabled })` creates an endpoint and returns `secret` once. `upsertEndpoint({ id, url, events, enabled })` updates and does not return `secret`. `listEndpoints()` returns `{ endpoints }` without secrets. `deleteEndpoint(id)` returns `{ ok: true }`. `deliverDue()` returns `{ delivered, failed, pending }`. `verifySignature(input)` is synchronous and matches `verifyWebhookSignature` from `authvora/server`. HTTP admin routes require `isAdmin`. These methods do not.
 
 Passing `webhooks` replaces `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` and `AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK`. `autoDeliver` and `pollIntervalMs` are config only.
+
+## `import`
+
+Present on every instance. `import.users(input)`, `import.tenants(input)`, and `import.members(input)` upsert JSON records. `input` is an array, one object, or `{ users }`, `{ tenants }`, or `{ members }`. The result is `{ kind, read, created, updated }`.
+
+Users preserve `id` and bcrypt `passwordHash` values. Emails are trimmed and lowercased. OAuth rows need `provider` and `subject`. Tenants and members throw `FEATURE_DISABLED` until `tenancy` is enabled. OAuth identities throw `FEATURE_DISABLED` until an oauth feature is enabled. A missing migration throws `MIGRATIONS_PENDING`. Sessions, plaintext passwords, and token fields throw `INVALID_INPUT` and write nothing for that call. The same file run twice reports `created: 0`. Import does not send mail or emit events. See [Import](../agents/import.md).
+
+## `migrate()`, `migrationStatus()`, `doctor()`, `close()`
+
+`migrate()` applies one baseline per enabled feature, including core, and returns the status plus `changed`. `migrationStatus()` reports each baseline and does not migrate. `doctor()` returns the full report, including redacted config. `close()` stops the webhook poller and closes the database. `features.selected` is the enabled feature ids. `features.list()` is the registry document, with no database.
+
+`GET /v1/health` calls `doctor()` and returns `{ ok, checks }`. Each check is `{ id, ok, severity, code }`. The response omits config, secrets, table names, and check details. It is 200 when `ok` is true and 503 when an error check fails. It does not require a session.
 
 ## Issued session
 

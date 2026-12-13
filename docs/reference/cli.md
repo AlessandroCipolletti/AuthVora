@@ -3,7 +3,7 @@
 `authvora` reads `AUTHVORA_*` from the environment. `--features` replaces `AUTHVORA_FEATURES` for that command. Output is JSON except `--help`. `--json` is accepted and does not change the shape.
 
 ```text
-authvora inspect|init|doctor|manifest|features list|features enable|features disable|migrate|migrate status|webhooks deliver
+authvora inspect|init|doctor|manifest|features list|features enable|features disable|migrate|migrate status|import users|import tenants|import members|webhooks deliver
 ```
 
 | Command | What it does |
@@ -26,6 +26,9 @@ authvora inspect|init|doctor|manifest|features list|features enable|features dis
 | `features disable <id> --apply` | Rejected. Disable does not change the database and does not drop tables. Remove the id from `AUTHVORA_FEATURES` when `blocked` is false |
 | `migrate` | Apply one baseline per enabled feature, including core. Importing the package does not migrate |
 | `migrate status` | Report each feature baseline. Exit 0 when some are pending |
+| `import users --file <path>` | Upsert users from JSON or NDJSON. Preserves ids and bcrypt hashes. Does not migrate and does not create sessions. OAuth identities need an oauth feature |
+| `import tenants --file <path>` | Upsert tenants. Requires `tenancy`. The founder user must already exist |
+| `import members --file <path>` | Upsert memberships on `(tenantId, userId)`. Requires `tenancy`. Run users and tenants first |
 | `webhooks deliver` | Send due signed deliveries. Requires `webhooks` and `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` |
 
 `features enable tenant-api-keys` also plans `tenancy`, because that feature requires it. `core` is always on and is not an enable or disable id. `oauth-discord`, `email-change`, and `saml-sso` are rejected.
@@ -37,7 +40,7 @@ Doctor JSON comes from `redactConfig`. SQLite file URLs are shown. A postgres or
 ## Exit codes
 
 - `0`: The command succeeded. `doctor` exits 0 when every failing check is a warning.
-- `1`: Unknown command, invalid flags, or `doctor` with `ok: false`. The body is `{ code, message }` or a doctor report.
+- `1`: Unknown command, invalid flags, a rejected import file, or `doctor` with `ok: false`. The body is `{ code, message }` or a doctor report. Import success is `{ kind, read, created, updated }` and does not include hashes or tokens.
 
 ## Examples
 
