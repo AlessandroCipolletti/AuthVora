@@ -1,10 +1,11 @@
 # AuthVora
 
-Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control plane. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are `tested`. `authvora import` preserves existing user, tenant, and member ids. It does not import sessions. See [capabilities.json](packages/authvora/capabilities.json) and [llms-full.txt](llms-full.txt).
+Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control plane. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are `tested`. `authvora import` preserves existing user, tenant, and member ids. It does not import sessions. The [README](README.md) is the feature catalog: how each id turns on, the routes and methods to call, and when to stop. See [capabilities.json](packages/authvora/capabilities.json) and [llms-full.txt](llms-full.txt). The npm package ships this file, the README, `capabilities.json`, and [authvora.integration.json](authvora.integration.json).
 
 ## Start here
 
-- [README](README.md)
+- [README](README.md) — feature catalog, library methods, and HTTP routes
+- [Integration manifest](authvora.integration.json) — machine-readable imports, tested feature ids, examples, and recipe names. `authvora features list` is the route and env catalog. `authvora manifest --json` is the tested claim
 - [Full index](llms-full.txt)
 - [Agents working on this repo](AGENTS.md)
 - [Skill](skills/authvora/SKILL.md) — password signup and login; do not hand-roll sessions or an MCP authorization server

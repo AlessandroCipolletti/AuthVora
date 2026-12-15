@@ -9,6 +9,8 @@ authvora migrate
 authvora doctor --json
 ```
 
+The published tarball also contains `README.md` (the feature catalog), `llms.txt`, `capabilities.json`, and `authvora.integration.json`. The pages under `docs/agents/` stay in the repository. `authvora features list` prints tables, routes, events, and env keys. `authvora manifest --json` prints the tested ids.
+
 Imports:
 
 - `authvora/server`

@@ -1,7 +1,7 @@
 {
   "name": "authvora",
   "version": "1.0.0-rc.4",
-  "description": "Self-hosted identity and tenancy SDK. No AuthVora account.",
+  "description": "Self-hosted TypeScript SDK for users, sessions, and tenants. No AuthVora account.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -20,7 +20,13 @@
     "auth",
     "identity",
     "sessions",
+    "oauth",
+    "passkeys",
+    "webauthn",
+    "totp",
     "tenancy",
+    "mcp",
+    "self-hosted",
     "typescript",
     "sdk"
   ],
@@ -31,9 +37,11 @@
     "dist",
     "bin",
     "capabilities.json",
+    "authvora.integration.json",
     "schemas",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "llms.txt"
   ],
   "publishConfig": {
     "access": "public"
@@ -78,7 +86,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && cp ../../README.md ./README.md && cp ../../LICENSE ./LICENSE && cp ../../llms.txt ./llms.txt && cp ../../authvora.integration.json ./authvora.integration.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.json && node --test --test-reporter=spec test/*.test.js"
   },

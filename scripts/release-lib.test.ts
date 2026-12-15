@@ -158,6 +158,8 @@ test('verifyPackFiles requires the shipped files and rejects tests and sources',
     'README.md',
     'package.json',
     'capabilities.json',
+    'authvora.integration.json',
+    'llms.txt',
     'bin/authvora.js',
     'dist/version.js',
     'dist/version.d.ts',
@@ -184,13 +186,13 @@ test('verifyPackFiles requires the shipped files and rejects tests and sources',
     'test/identity.test.js',
     'dist/server/x.test.js',
     'dist/server/y.ts',
-    'authvora.integration.json',
+    'NOTES.md',
   ])
+  assert.ok(bad.some((problem) => problem.includes('NOTES.md')))
   assert.ok(bad.some((problem) => problem.includes('src/server/index.ts')))
   assert.ok(bad.some((problem) => problem.includes('test/identity.test.js')))
   assert.ok(bad.some((problem) => problem.includes('dist/server/x.test.js')))
   assert.ok(bad.some((problem) => problem.includes('dist/server/y.ts')))
-  assert.ok(bad.some((problem) => problem.includes('authvora.integration.json')))
 })
 
 test('stripSecretEnv drops npm credentials and keeps the rest', () => {

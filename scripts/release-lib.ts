@@ -321,6 +321,8 @@ export const REQUIRED_PACK_FILES = [
   'README.md',
   'package.json',
   'capabilities.json',
+  'authvora.integration.json',
+  'llms.txt',
   'bin/authvora.js',
   'dist/version.js',
   'dist/version.d.ts',
@@ -340,7 +342,14 @@ export const REQUIRED_PACK_FILES = [
   'schemas/webhook-body.schema.json',
 ] as const
 
-const ALLOWED_TOP_LEVEL = new Set(['LICENSE', 'README.md', 'package.json', 'capabilities.json'])
+const ALLOWED_TOP_LEVEL = new Set([
+  'LICENSE',
+  'README.md',
+  'llms.txt',
+  'authvora.integration.json',
+  'package.json',
+  'capabilities.json',
+])
 
 const ALLOWED_DIRS = new Set(['bin', 'dist', 'schemas'])
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The npm package ships the agent catalog: `README.md`, `llms.txt`, `capabilities.json`, and `authvora.integration.json`. `authvora features list` remains the registry of routes and env keys. `authvora manifest --json` remains the tested-feature claim.
 - `canInviteMembers` receives `{ action: 'invite' | 'accept', inviteId? }`. A new invite is `invite`. Accept passes `accept` and the invite id while that invite is still pending. `false` on accept still revokes the invite.
 - `onInviteAccepted` runs after the client queue releases and before `acceptInvite` resolves. A host may call `setRole` from that hook. The invite is still stored as `member`, and the membership is inserted as `member` before the hook.
 - AuthVora v1 is a self-hosted identity and tenancy library. Password sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, 6-digit email OTP with a 5-minute lifetime, tenancy, tenant API keys, account lifecycle, admin search, login abuse protection, MCP OAuth, and signed webhooks are tested. `authvora import users|tenants|members` preserves ids and bcrypt hashes and does not import sessions. There is no hosted control plane. This repository does not publish to npm.

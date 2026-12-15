@@ -27,15 +27,30 @@ Single-file reference for coding agents integrating `authvora` (TypeScript/Node.
 - `authvora/mcp`: PKCE and authorize URL helpers. The authorization server itself is `mcp-oauth` inside the SDK. Do not reimplement it.
 - `authvora/manifest`: `readManifest`.
 
-## Login and MFA
+The repository README is the feature catalog (enablement, routes, methods, stop conditions). Trust `docs/agents/capabilities.json` over both files. Mount a feature only when its status is `tested`.
 
-`AUTHVORA_LOGIN_METHODS` defaults to `password`. Discovery is `GET /v1/login-methods`. Methods: `password`, `google`, `facebook`, `github`, `apple`, `passkey`, `email_otp`. A listed method whose feature is off is a startup error.
+## Features an agent can mount
 
-Email OTP codes are 6 digits and expire after 5 minutes. TOTP is the MFA second factor (`off`, `optional`, or `required`). `mfaToken` is not an access token. Recovery codes are shown once.
+`core` is always on. Pass `features` or `AUTHVORA_FEATURES` for the rest. That list replaces the other source. `core` is not an enable id and is not in `features.selected`. `all` selects every optional id. `loginMethods` / `AUTHVORA_LOGIN_METHODS` is a second gate (default `password`). A listed method whose feature is off throws `LOGIN_METHOD_FEATURE_DISABLED` at startup. `features disable --apply` is rejected and does not drop tables.
 
-## Tenancy, MCP, webhooks
+- **`core`**. Password signup and login, HS256 access (1h) and rotating refresh (7d). JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, optional `tid`. Verify loads the user. Unknown email and wrong password are both `INVALID_CREDENTIALS`. Cookie mode omits tokens from JSON and requires `X-Authvora-CSRF` on mutations. Routes: `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, `PATCH /v1/me`, `GET/DELETE /v1/sessions`.
+- **`email-verification`**. Signup still returns a session. Confirm with the single-use token from `sendMail`. Grace is 24h. Verify stays 200 and sets `emailVerificationLockout`. The host calls `assertEmailVerificationUnlocked`. Production rejects `AUTHVORA_SKIP_EMAIL_VERIFICATION` and `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE`.
+- **`password-reset`**. Request always returns the same message. Confirm revokes every session. Needs `sendMail`.
+- **Login methods**. `GET /v1/login-methods` is what the UI reads. Ids: `password`, `google`, `facebook`, `github`, `apple`, `passkey`, `email_otp`. `totp` is a second factor.
+- **OAuth**. Unique on `(provider, subject)`. Do not link by email. PKCE S256. Apple is `form_post`; the email comes from the identity token. GitHub requires a verified email by default. `createFakeOAuth()` is the test transport. Production rejects it.
+- **`passkeys`**. Needs `AUTHVORA_WEBAUTHN_RP_ID` and `AUTHVORA_WEBAUTHN_ORIGIN`. A passkey does not skip TOTP. Tests use `createFakeWebAuthn({ origin })`.
+- **`totp`**. Policy `off`, `optional`, or `required` (default `optional` when the feature is on). `mfaToken` is not an access token. Pepper is `AUTHVORA_TOTP_PEPPER`. Recovery codes are shown once. Tests use `totpCode`.
+- **`email-otp`**. 6 digits, 5 minutes, not configurable. Request message does not reveal whether the account exists. Signup via this method is off unless `AUTHVORA_EMAIL_OTP_ALLOW_SIGNUP=true`.
+- **`tenancy`**. API noun is tenant. Personal tenant on signup defaults to true. Invite tokens are hashed and last 48 hours. `canInviteMembers` must return `true` to invite and again to accept. `toPayvoraAuthenticate` maps `accountId` to `tenantId`. Transferring the founder leaves the previous founder as an owner.
+- **`tenant-api-keys`**. Requires `tenancy`. One `avk_` secret per tenant, shown once. `apiKeys.verify` returns `{ tenantId, founderUserId }`.
+- **`account-lifecycle`**. `users.disable`, `blacklist`, `softDelete`, `hardDelete` are host-process. HTTP is `GET /v1/me/export`. Cancel billing in `onUserDeleted`. Hard delete of a founder with other members throws `INVALID_INPUT`.
+- **`admin-users`**. Gate is `is_admin` on the user row. The host sets it. Search has no billing fields. Non-admins get `ADMIN_REQUIRED`.
+- **`login-abuse-protection`**. Enable it for production. Database counters, 10 failures / 15 minutes. `trustProxy` defaults to false. Locked login is `ACCOUNT_TEMPORARILY_LOCKED`. Locked OTP or TOTP verify is `RATE_LIMITED`.
+- **`mcp-oauth`**. Authorization server for a CLI or MCP client. PKCE S256. Access tokens are not browser sessions. Product gate: `beforeMcpAuthorizeContinue`. Helpers: `authvora/mcp`.
+- **`webhooks`**. Signed database outbox. `AUTHVORA_WEBHOOK_ENCRYPTION_KEY`. Verify with `verifyWebhookSignature`. Drain with `authvora webhooks deliver`. HTTP admin routes require `isAdmin`. Redis is not required.
+- **Import**. `authvora import users|tenants|members --file` after migrate. Preserves ids and bcrypt hashes. Does not import sessions, plaintext passwords, or token secrets.
 
-The API noun is tenant. Invite tokens are hashed. Tenant API keys are one `avk_` secret, shown once. `mcp-oauth` is the OAuth authorization server for a CLI or MCP client (PKCE S256, rotating refresh). `webhooks` signs a database outbox. Redis is not required. `authvora webhooks deliver` drains it.
+Unsupported: `oauth-discord`, `email-change`, `saml-sso`, login UI, a hosted control plane, billing, and a file pipeline.
 
 ## Environment
 

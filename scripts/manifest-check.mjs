@@ -162,6 +162,45 @@ for (const name of ['revokeForUser', 'migrationStatus()', 'features.list()', 'GE
   if (!sdk.includes(name)) fail(`sdk-api.md is missing ${name}`)
 }
 
+const shipped = [
+  ['README.md', 'packages/authvora/README.md'],
+  ['llms.txt', 'packages/authvora/llms.txt'],
+  ['authvora.integration.json', 'packages/authvora/authvora.integration.json'],
+  ['LICENSE', 'packages/authvora/LICENSE'],
+]
+for (const [source, copy] of shipped) {
+  if (!existsSync(path.join(root, copy))) {
+    fail(`missing ${copy}`)
+    continue
+  }
+  const left = readFileSync(path.join(root, source))
+  const right = readFileSync(path.join(root, copy))
+  if (!left.equals(right)) fail(`${copy} differs from ${source}. The package build copies it.`)
+}
+
+const packageJson = readJson('packages/authvora/package.json')
+for (const name of ['README.md', 'llms.txt', 'capabilities.json', 'authvora.integration.json', 'LICENSE']) {
+  if (!packageJson.files?.includes(name)) fail(`package files omit ${name}`)
+}
+
+const integration = readJson('authvora.integration.json')
+if (integration.package !== 'authvora') fail('integration package name')
+if (integration.package_version !== packageJson.version) {
+  fail(`integration package_version ${integration.package_version} is not ${packageJson.version}`)
+}
+if (integration.needs_account !== false) fail('integration needs_account')
+const recipes = readFileSync(path.join(root, 'scripts/recipes.mjs'), 'utf8')
+for (const recipe of integration.recipes ?? []) {
+  if (!recipes.includes(`'${recipe.id}'`)) fail(`integration recipe ${recipe.id} is not in scripts/recipes.mjs`)
+}
+const testedIds = new Set(integration.tested_feature_ids ?? [])
+for (const feature of packageManifest.features ?? []) {
+  if (feature.status === 'tested' && !testedIds.has(feature.id)) {
+    fail(`integration manifest omits tested feature ${feature.id}`)
+  }
+}
+if (!llms.includes('authvora.integration.json')) fail('llms.txt does not link authvora.integration.json')
+
 if (failures.length > 0) {
   console.error('manifest check failed:')
   for (const message of failures) console.error(message)

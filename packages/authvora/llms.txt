@@ -1,0 +1,86 @@
+# AuthVora
+
+Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control plane. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are `tested`. `authvora import` preserves existing user, tenant, and member ids. It does not import sessions. The [README](README.md) is the feature catalog: how each id turns on, the routes and methods to call, and when to stop. See [capabilities.json](packages/authvora/capabilities.json) and [llms-full.txt](llms-full.txt). The npm package ships this file, the README, `capabilities.json`, and [authvora.integration.json](authvora.integration.json).
+
+## Start here
+
+- [README](README.md) — feature catalog, library methods, and HTTP routes
+- [Integration manifest](authvora.integration.json) — machine-readable imports, tested feature ids, examples, and recipe names. `authvora features list` is the route and env catalog. `authvora manifest --json` is the tested claim
+- [Full index](llms-full.txt)
+- [Agents working on this repo](AGENTS.md)
+- [Skill](skills/authvora/SKILL.md) — password signup and login; do not hand-roll sessions or an MCP authorization server
+- [Install](docs/agents/install.md)
+- [Host integration](docs/agents/host-integration.md) — mount core auth
+- [Init](docs/agents/init.md)
+- [Testing](docs/agents/testing.md)
+- [Email verification](docs/agents/email-verification.md) — grace, resend, lockout signal
+- [Password reset](docs/agents/password-reset.md) — generic request, single-use confirm, session revoke
+- [OAuth](docs/agents/oauth.md) — Google, Facebook, GitHub, and Apple; provider and subject
+- [Login methods](docs/agents/login-methods.md) — `AUTHVORA_LOGIN_METHODS` and `GET /v1/login-methods`
+- [Passkeys](docs/agents/passkeys.md) — WebAuthn RP id, origin, and `FakeWebAuthn`
+- [TOTP](docs/agents/totp.md) — enroll, `mfaToken`, recovery codes, policy
+- [Email OTP](docs/agents/email-otp.md) — 6 digits, 5-minute TTL, hashed codes
+- [Tenancy](docs/agents/tenancy.md) — tenants, members, hashed invites, Payvora mapping
+- [Tenant API keys](docs/agents/tenant-api-keys.md) — one hashed key per tenant, shown once
+- [Account lifecycle](docs/agents/account-lifecycle.md) — disable, delete, blacklist, GDPR export
+- [Admin users](docs/agents/admin-users.md) — platform-admin search
+- [Login abuse](docs/agents/login-abuse.md) — database counters for login, reset, and one-time codes
+- [MCP OAuth](docs/agents/mcp.md) — CLI and MCP authorization server, PKCE, rotating refresh
+- [Webhooks](docs/agents/webhooks.md) — signed database outbox, no Redis
+- [Import](docs/agents/import.md) — preserve ids and bcrypt hashes; do not import sessions
+- [Import guide](docs/guides/import-existing-users.md) — generic column map
+- [Auth modes](docs/agents/auth-modes.md) — bearer, cookie, and both; CSRF header
+- [Limitations](docs/limitations.md) — non-goals and residual security risks
+- [Stability](docs/stability.md)
+- [Releasing](docs/releasing.md)
+- [Security policy](SECURITY.md)
+- [Features](docs/features.md) — password sessions, email, OAuth, passkeys, TOTP, email OTP, tenancy, API keys, lifecycle, admin search, login abuse, MCP OAuth, and webhooks are tested
+- [Storage and migrations](docs/guides/storage-and-migrations.md)
+- [Doctor](docs/agents/doctor.md)
+- [CLI](docs/reference/cli.md) — inspect, init, doctor, manifest, features, migrate, import, webhooks deliver
+- [Decision guide](docs/agents/decision-guide.md)
+- [Production checklist](docs/agents/production-checklist.md)
+- [Troubleshooting](docs/agents/troubleshooting.md)
+- [Compatibility](docs/compatibility.md) — Node, databases, Express, Nest, Next
+- [node:http example](examples/node-sqlite/README.md)
+- [Express example](examples/express-minimal/README.md)
+- [Nest example](examples/nestjs-minimal/README.md)
+- [Next.js App Router example](examples/next-app-router/README.md)
+- [Security](docs/agents/security.md) — [ADR 0021](adr/0021-threat-model.md)
+- [SDK API](docs/reference/sdk-api.md)
+- [REST API](docs/reference/rest-api.md)
+- [Errors](docs/reference/errors.md)
+- [Events](docs/reference/events.md)
+- [Adapter contracts](docs/reference/adapter-contracts.md)
+- [Coexistence with Payvora](docs/agents/coexistence-payvora.md)
+- [Coexistence with Filevora](docs/agents/coexistence-filevora.md)
+- [Changelog](CHANGELOG.md)
+
+## ADRs
+
+Decisions below are accepted. Code that contradicts them needs a new ADR.
+
+- [0000 Package name](adr/0000-package-name.md) — npm `authvora`, product AuthVora
+- [0001 Package layout](adr/0001-package-layout.md) — `server`, `http`, `types`, `testing`, `manifest`, `mcp`; no UI packages
+- [0002 Scope split](adr/0002-scope-split.md) — AuthVora is identity and tenancy; the host is the product; Payvora is money; no cross-imports
+- [0003 Tenant naming](adr/0003-tenant-naming.md) — internal noun `tenant`; hosts may say workspace or organization
+- [0004 Session and cookies](adr/0004-session-and-cookies.md) — HS256 ids-only JWTs, HttpOnly cookies, hash storage, refresh rotation, TTLs
+- [0005 OAuth identity](adr/0005-oauth-identity.md) — unique provider and subject; Google, Facebook, GitHub, Apple
+- [0006 Feature selection](adr/0006-feature-selection.md) — registry owns tables, routes, and env; do not migrate on import; signup mode and terms gate
+- [0007 Host hooks](adr/0007-host-hooks.md) — `sendMail`, `enrichSession`, `canInviteMembers`, `beforeMcpAuthorizeContinue`, `onEvent`
+- [0008 Agent surface](adr/0008-agent-surface.md) — `tested` requires tests, docs, and a recipe. `core` meets that bar for password sessions
+- [0009 No UI, no hosted control plane](adr/0009-no-ui-no-hosted-control-plane.md)
+- [0010 Stability and semver](adr/0010-stability-semver.md)
+- [0011 Login abuse](adr/0011-login-abuse.md) — database counters; Redis is not required
+- [0012 CSRF and auth modes](adr/0012-csrf-and-auth-modes.md) — `bearer`, `cookie`, or `both`
+- [0013 Import and UUIDs](adr/0013-import-uuids.md) — preserve host ids; do not import sessions
+- [0014 Events and webhooks](adr/0014-events-and-webhooks.md) — `schemaVersion: 1`, signed POSTs, database outbox
+- [0015 Login methods](adr/0015-login-methods.md) — `AUTHVORA_LOGIN_METHODS` plus discovery
+- [0016 Passkeys](adr/0016-passkeys.md) — WebAuthn RP id and origin
+- [0017 TOTP](adr/0017-totp.md) — enroll, `mfaToken`, recovery codes, policy
+- [0018 Email OTP](adr/0018-email-otp.md) — 6 digits, 5-minute TTL
+- [0019 MCP OAuth](adr/0019-mcp-oauth.md) — DCR, PKCE, rotating refresh, host continue hook
+- [0020 GitHub and Apple](adr/0020-github-and-apple.md) — Apple `form_post`; email comes from the identity token
+- [0021 Threat model](adr/0021-threat-model.md) — assets, attackers, controls, residual risks; secure defaults win
+- [0022 Apple token email](adr/0022-apple-token-email.md) — identity-token email only; form JSON is the name
+- [0023 Invite allowance](adr/0023-invite-allowance.md) — `canInviteMembers` distinguishes a new invite from accepting a pending one

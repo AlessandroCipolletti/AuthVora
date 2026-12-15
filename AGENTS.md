@@ -2,7 +2,7 @@
 
 AuthVora is the public identity and tenancy SDK. Do not add a hosted control plane, AuthVora accounts, or a required cloud.
 
-This file is for changing the SDK. An agent integrating password auth starts at [llms.txt](llms.txt) and [docs/agents/host-integration.md](docs/agents/host-integration.md).
+An agent integrating AuthVora into another application starts at [llms.txt](llms.txt), the feature catalog in [README.md](README.md), [skills/authvora/SKILL.md](skills/authvora/SKILL.md), and [docs/agents/host-integration.md](docs/agents/host-integration.md). The npm package ships `README.md`, `llms.txt`, `capabilities.json`, and `authvora.integration.json`. `authvora features list` prints routes and env keys. `authvora manifest --json` prints the tested ids. This file is for changing the SDK.
 
 ## Commands
 

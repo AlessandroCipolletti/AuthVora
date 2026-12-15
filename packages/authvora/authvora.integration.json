@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0",
+  "package": "authvora",
+  "package_version": "1.0.0-rc.4",
+  "needs_account": false,
+  "hosted_control_plane": "unsupported",
+  "billing": "unsupported",
+  "ui": "unsupported",
+  "imports": [
+    "authvora/server",
+    "authvora/http",
+    "authvora/types",
+    "authvora/testing",
+    "authvora/manifest",
+    "authvora/mcp"
+  ],
+  "agent_files": [
+    "README.md",
+    "llms.txt",
+    "capabilities.json",
+    "authvora.integration.json"
+  ],
+  "commands": {
+    "manifest": "authvora manifest --json",
+    "feature_catalog": "authvora features list",
+    "doctor": "authvora doctor --json",
+    "migrate": "authvora migrate",
+    "init": "authvora init --dry-run"
+  },
+  "tested_feature_ids": [
+    "core",
+    "email-verification",
+    "password-reset",
+    "oauth-google",
+    "oauth-facebook",
+    "oauth-github",
+    "oauth-apple",
+    "passkeys",
+    "totp",
+    "email-otp",
+    "tenancy",
+    "tenant-api-keys",
+    "account-lifecycle",
+    "admin-users",
+    "login-abuse-protection",
+    "mcp-oauth",
+    "webhooks"
+  ],
+  "unsupported": ["oauth-discord", "email-change", "saml-sso"],
+  "required_services": ["database"],
+  "optional_drivers": ["better-sqlite3", "pg", "mysql2"],
+  "redis": "not_used",
+  "examples": [
+    { "id": "node-sqlite", "path": "examples/node-sqlite", "status": "supported" },
+    { "id": "express-minimal", "path": "examples/express-minimal", "status": "supported" },
+    { "id": "nestjs-minimal", "path": "examples/nestjs-minimal", "status": "supported" },
+    { "id": "next-app-router", "path": "examples/next-app-router", "status": "supported" }
+  ],
+  "recipes": [
+    { "id": "password-signup-login", "status": "supported" },
+    { "id": "verify-and-login", "status": "supported" },
+    { "id": "request-reset", "status": "supported" },
+    { "id": "login-methods", "status": "supported" },
+    { "id": "fake-google-login", "status": "supported" },
+    { "id": "fake-facebook-login", "status": "supported" },
+    { "id": "fake-github-login", "status": "supported" },
+    { "id": "fake-apple-login", "status": "supported" },
+    { "id": "passkey-login", "status": "supported" },
+    { "id": "totp-enroll-and-verify", "status": "supported" },
+    { "id": "email-otp-login", "status": "supported" },
+    { "id": "invite-member", "status": "supported" },
+    { "id": "api-key-and-export", "status": "supported" },
+    { "id": "admin-search", "status": "supported" },
+    { "id": "lockout-and-recover", "status": "supported" },
+    { "id": "cookie-csrf", "status": "supported" },
+    { "id": "mcp-loopback", "status": "supported" },
+    { "id": "webhook-delivery", "status": "supported" },
+    { "id": "import-existing", "status": "supported" }
+  ],
+  "recipes_command": "pnpm run recipes",
+  "validation": { "command": "pnpm run recipes" },
+  "schemas": {
+    "event_schema_version": 1,
+    "webhook_body": "schemas/webhook-body.schema.json"
+  }
+}
