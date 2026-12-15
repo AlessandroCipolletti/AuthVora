@@ -30,7 +30,7 @@ The invite token is 32 bytes, returned once in the HTTP body. The database store
 
 `sendMail` is optional. When it is set, the message type is `tenant_invite` and `data` includes `token`, `expiresAt`, and `tenantName`. A throw rolls the invite back. When neither `sendMail` nor the console flag is set, the token is still returned once and nothing is written to the log.
 
-`POST /v1/invites/:token/accept` needs an access token. The account email must match, compared case-insensitively after trimming. A mismatch is `INVITE_EMAIL_MISMATCH` and does not revoke the invite. Accept checks `canInviteMembers` again for the inviter. `false` revokes the invite and returns `INVITE_NOT_ALLOWED`. The accepted role is `member`. `onInviteAccepted` runs after commit.
+`POST /v1/invites/:token/accept` needs an access token. The account email must match, compared case-insensitively after trimming. A mismatch is `INVITE_EMAIL_MISMATCH` and does not revoke the invite. Accept checks `canInviteMembers` again for the inviter. `false` revokes the invite and returns `INVITE_NOT_ALLOWED`. The accepted membership is inserted as `member`. `onInviteAccepted` runs after that commit, after the client queue releases, and before `acceptInvite` resolves. The hook may call `setRole`. `acceptInvite` reads access again after the hook, so the returned role includes that change. Invites are still stored as `member`.
 
 `signupMode: 'inviteOnly'` with tenancy on requires `inviteToken` on password signup. A missing token is `SIGNUP_INVITE_ONLY`. OAuth, email OTP, and passkey signup stay `SIGNUP_INVITE_ONLY` and do not take an invite token. With tenancy off, any signup `inviteToken` is `FEATURE_DISABLED`, and invite-only signup stays `SIGNUP_INVITE_ONLY`.
 
@@ -85,4 +85,4 @@ Cookie and `both` mutations require `X-Authvora-CSRF`. `GET` does not. The featu
 - Do not log invite tokens. Do not put them on events.
 - Do not put the role in the JWT.
 - Do not call Payvora from `transferFounder`.
-- Do not call back into AuthVora from a hook.
+- `onInviteAccepted` may call back into AuthVora, including `setRole`. Do not call back from `sendMail` or from the other hooks. Those still run inside the client queue.

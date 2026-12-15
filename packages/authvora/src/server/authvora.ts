@@ -271,7 +271,11 @@ export class Authvora {
       invite: (accessToken, tenantId, input, context) => runTenancy((tenants) => tenants.invite(accessToken, tenantId, input, context)),
       resendInvite: (accessToken, tenantId, inviteId, context) => runTenancy((tenants) => tenants.resendInvite(accessToken, tenantId, inviteId, context)),
       revokeInvite: (accessToken, tenantId, inviteId, context) => runTenancy((tenants) => tenants.revokeInvite(accessToken, tenantId, inviteId, context)),
-      acceptInvite: (accessToken, token, context) => runTenancy((tenants) => tenants.acceptInvite(accessToken, token, context)),
+      acceptInvite: (accessToken, token, context) =>
+        this.#enqueue(() => this.#withTenancy((tenants) => tenants.stageAccept(accessToken, token, context))).then(async (staged) => {
+          await staged.flush()
+          return this.#enqueue(() => this.#withTenancy((tenants) => tenants.get(accessToken, staged.tenantId)))
+        }),
       transferFounder: (accessToken, tenantId, input, context) => runTenancy((tenants) => tenants.transferFounder(accessToken, tenantId, input, context)),
     }
     this.apiKeys = {

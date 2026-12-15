@@ -543,3 +543,37 @@ test('resolveActiveTenant can clear the session tenant or fall back when the pic
     await fallback.close()
   }
 })
+
+test('onInviteAccepted can setRole before acceptInvite resolves', { timeout: 8_000 }, async () => {
+  let auth
+  auth = open({
+    hooks: {
+      async onInviteAccepted(input) {
+        const member = await auth.sessions.create({ userId: input.userId })
+        try {
+          const access = await auth.tenants.get(member.accessToken, input.tenantId)
+          const founder = await auth.sessions.create({ userId: access.tenant.founderUserId })
+          try {
+            await auth.tenants.setRole(founder.accessToken, input.tenantId, input.userId, 'owner')
+          } finally {
+            await auth.sessions.revoke(founder.sessionId)
+          }
+        } finally {
+          await auth.sessions.revoke(member.sessionId)
+        }
+      },
+    },
+  })
+  try {
+    const ada = await auth.users.signup(signupInput('ada@example.com'))
+    const bea = await auth.users.signup(signupInput('bea@example.com'))
+    const invite = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'bea@example.com' })
+    const accepted = await auth.tenants.acceptInvite(bea.accessToken, invite.token)
+    assert.equal(accepted.role, 'owner')
+    assert.equal(accepted.tenant.id, ada.tenantId)
+    const stored = await auth.tenants.get(bea.accessToken, ada.tenantId)
+    assert.equal(stored.role, 'owner')
+  } finally {
+    await auth.close()
+  }
+})

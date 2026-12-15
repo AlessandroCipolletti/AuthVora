@@ -114,9 +114,18 @@ export class TenancyService {
     }
   }
 
-  async acceptInvite(accessToken: string, token: unknown, context: RequestContext = {}): Promise<TenantAccess> {
+  /**
+   * Commits the membership as member and returns a flush for the host hook.
+   * The client runs flush after its queue releases, then reads access again.
+   * The hook may call setRole. Invites are still stored as member.
+   */
+  async stageAccept(
+    accessToken: string,
+    token: unknown,
+    context: RequestContext = {},
+  ): Promise<{ tenantId: string; flush: () => Promise<void> }> {
     try {
-      return await this.#accept(accessToken, token, context)
+      return await this.#stageAccept(accessToken, token, context)
     } catch (error) {
       rethrowTenancy(error)
     }
@@ -331,7 +340,11 @@ export class TenancyService {
     return { ok: true }
   }
 
-  async #accept(accessToken: string, token: unknown, context: RequestContext): Promise<TenantAccess> {
+  async #stageAccept(
+    accessToken: string,
+    token: unknown,
+    context: RequestContext,
+  ): Promise<{ tenantId: string; flush: () => Promise<void> }> {
     this.#assertEnabled()
     const raw = cleanInviteToken(token)
     if (!raw) throw new AuthvoraError('INVITE_INVALID', 'Invite is invalid.')
@@ -344,8 +357,10 @@ export class TenancyService {
       const accepted = await acceptPreparedInvite(this.repo, this.config, invite, verified.user, context, (event, ctx) => this.users.audit(event, ctx), effects)
       events.push(...accepted.events)
     })
-    await this.#finish(events, effects)
-    return this.#get(accessToken, invite.tenantId)
+    return {
+      tenantId: invite.tenantId,
+      flush: () => this.#finish(events, effects),
+    }
   }
 
   async #transfer(accessToken: string, tenantId: string, input: { userId?: unknown }, context: RequestContext): Promise<TenantAccess> {
