@@ -199,6 +199,12 @@ export interface PasswordResetInput {
   password: string
 }
 
+/** `invite` stores a new invite. `accept` redeems one that is still pending. */
+export interface CanInviteMembersCheck {
+  action: 'invite' | 'accept'
+  inviteId?: string
+}
+
 export interface AuthvoraHooks {
   sendMail?: (message: AuthvoraMail) => Promise<void> | void
   onUserCreated?: (user: AuthvoraUser) => Promise<void> | void
@@ -210,7 +216,7 @@ export interface AuthvoraHooks {
   onMemberRemoved?: (input: { tenantId: string; userId: string }) => Promise<void> | void
   onFounderTransferred?: (input: { tenantId: string; fromUserId: string; toUserId: string }) => Promise<void> | void
   onUserDeleted?: (input: { user: AuthvoraUser; mode: 'soft' | 'hard' }) => Promise<void> | void
-  canInviteMembers?: (tenantId: string, actor: TenantActor) => Promise<boolean> | boolean
+  canInviteMembers?: (tenantId: string, actor: TenantActor, check?: CanInviteMembersCheck) => Promise<boolean> | boolean
   resolveActiveTenant?: (user: AuthvoraUser, preferredId: string | null) => Promise<string | null | void> | string | null | void
   captchaVerify?: (input: CaptchaVerifyInput) => Promise<boolean | void> | boolean | void
   beforeMcpAuthorizeContinue?: (

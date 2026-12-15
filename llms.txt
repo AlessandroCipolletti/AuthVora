@@ -82,3 +82,4 @@ Decisions below are accepted. Code that contradicts them needs a new ADR.
 - [0020 GitHub and Apple](adr/0020-github-and-apple.md) — Apple `form_post`; email comes from the identity token
 - [0021 Threat model](adr/0021-threat-model.md) — assets, attackers, controls, residual risks; secure defaults win
 - [0022 Apple token email](adr/0022-apple-token-email.md) — identity-token email only; form JSON is the name
+- [0023 Invite allowance](adr/0023-invite-allowance.md) — `canInviteMembers` distinguishes a new invite from accepting a pending one

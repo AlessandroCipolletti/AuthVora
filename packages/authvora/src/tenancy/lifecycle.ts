@@ -97,7 +97,7 @@ export async function prepareInvite(
   if (!sameEmail(invite.email, email)) throw new AuthvoraError('INVITE_EMAIL_MISMATCH', 'Invite email does not match this account.')
   const actor = await actorFor(repo, invite.tenantId, invite.invitedByUserId)
   if (config.hooks.canInviteMembers) {
-    const allowed = await config.hooks.canInviteMembers(invite.tenantId, actor)
+    const allowed = await config.hooks.canInviteMembers(invite.tenantId, actor, { action: 'accept', inviteId: invite.id })
     if (allowed !== true) {
       await repo.markInvite(invite.id, 'revoked', iso)
       const event = makeEvent('invite.revoked', invite.invitedByUserId, iso, { tenantId: invite.tenantId, inviteId: invite.id, email: invite.email, reason: 'not_allowed' })
@@ -209,7 +209,7 @@ export async function resolveSessionTenant(
 
 export async function assertCanInvite(config: ResolvedConfig, tenantId: string, actor: TenantActor): Promise<void> {
   if (config.hooks.canInviteMembers) {
-    const allowed = await config.hooks.canInviteMembers(tenantId, actor)
+    const allowed = await config.hooks.canInviteMembers(tenantId, actor, { action: 'invite' })
     if (allowed !== true) throw new AuthvoraError('INVITE_NOT_ALLOWED', 'Invites are not allowed for this tenant.')
     return
   }

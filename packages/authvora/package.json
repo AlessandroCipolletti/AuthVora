@@ -1,6 +1,6 @@
 {
   "name": "authvora",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "description": "Self-hosted identity and tenancy SDK. No AuthVora account.",
   "type": "module",
   "license": "MIT",

@@ -389,6 +389,28 @@ test('invite permission follows the hook, including a revoke at accept time', as
   }
 })
 
+test('canInviteMembers tells a new invite from an accept', async () => {
+  const checks = []
+  const auth = open({
+    hooks: {
+      canInviteMembers(_tenantId, _actor, check) {
+        checks.push(check)
+        return true
+      },
+    },
+  })
+  try {
+    const ada = await auth.users.signup(signupInput('gate@example.com'))
+    const created = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' })
+    assert.deepEqual(checks.at(-1), { action: 'invite' })
+    const grace = await auth.users.signup(signupInput('grace@example.com'))
+    await auth.tenants.acceptInvite(grace.accessToken, created.token)
+    assert.ok(checks.some((check) => check.action === 'accept' && check.inviteId === created.invite.id))
+  } finally {
+    await auth.close()
+  }
+})
+
 test('an invite expires after 48 hours and an existing member can accept', async () => {
   const time = clock()
   const auth = open({ now: () => time.now() })

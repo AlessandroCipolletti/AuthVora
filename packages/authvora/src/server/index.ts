@@ -23,6 +23,7 @@ export type { SessionTransport } from './authvora.js'
 export type {
   AuthvoraEvent,
   AuthvoraHooks,
+  CanInviteMembersCheck,
   AuthvoraMail,
   AuthvoraMailData,
   AuthvoraMailType,

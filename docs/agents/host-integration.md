@@ -70,7 +70,7 @@ Refresh rotates the refresh token. Presenting a refresh token that was already r
 | `onMemberRemoved` | After a member row is deleted |
 | `onFounderTransferred` | After the founder changes. The previous founder stays an owner until demoted. AuthVora does not call Payvora |
 | `onUserDeleted` | After soft or hard delete commits. `{ user, mode }` is `soft` or `hard`. Cancel billing here |
-| `canInviteMembers` | Before an invite is stored, and again when it is accepted. Only `true` allows it |
+| `canInviteMembers` | Before an invite is stored (`action: 'invite'`), and again on accept (`action: 'accept'`, with `inviteId`) while that invite is still pending. Only `true` allows it. `false` on accept revokes the invite |
 | `resolveActiveTenant` | While a session is issued or refreshed. Return `null` to clear `tenantId` |
 | `captchaVerify` | Before signup, password login, and email OTP request, when set. Return `false` for `INVALID_INPUT`. AuthVora does not ship a vendor |
 

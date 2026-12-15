@@ -31,7 +31,7 @@ A throw while a verification or reset token is being stored rolls that write bac
 | `onMemberRemoved` | After a member row is deleted |
 | `onFounderTransferred` | After the founder changes. AuthVora does not call Payvora |
 | `onUserDeleted` | `{ user, mode }` with `soft` or `hard`. Cancel billing here |
-| `canInviteMembers` | Return `true` to allow the invite. Checked again on accept |
+| `canInviteMembers` | Return `true` to allow it. The third argument is `{ action: 'invite' \| 'accept', inviteId? }`. `accept` runs while the invite is still pending. `false` on accept revokes it |
 | `resolveActiveTenant` | Return a tenant id or `null` |
 | `captchaVerify` | Return `false` for `INVALID_INPUT`. AuthVora ships no CAPTCHA vendor |
 | `beforeMcpAuthorizeContinue` | Return an allowlisted redirect or continue. The product gate stays here |
