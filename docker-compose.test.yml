@@ -1,0 +1,39 @@
+# Optional Postgres/MySQL for local dialect testing. CI uses sqlite only.
+# Host ports match LOCAL_DEV_PORTS.md (../LOCAL_DEV_PORTS.md).
+#
+#   docker compose -f docker-compose.test.yml up -d
+#   AUTHVORA_DATABASE_URL=postgres://authvora:authvora@127.0.0.1:54421/authvora authvora migrate
+#
+name: authvora-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: authvora
+      POSTGRES_PASSWORD: authvora
+      POSTGRES_DB: authvora
+    ports:
+      - '127.0.0.1:54421:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U authvora -d authvora']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: authvora
+      MYSQL_DATABASE: authvora
+    ports:
+      - '127.0.0.1:13421:3306'
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -uroot -pauthvora']
+      interval: 3s
+      timeout: 5s
+      retries: 40

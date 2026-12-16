@@ -20,6 +20,10 @@ pnpm add authvora
 
 Optional database drivers: `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
 
+### Local ports
+
+CI and `pnpm test` use in-memory SQLite only. For optional Postgres or MySQL on your machine, `docker compose -f docker-compose.test.yml up -d` binds **`54421`** (Postgres) and **`13421`** (MySQL). Full workspace map: [`LOCAL_DEV_PORTS.md`](../LOCAL_DEV_PORTS.md).
+
 ## Contents
 
 - [Fit / not a fit](#fit--not-a-fit)

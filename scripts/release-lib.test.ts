@@ -75,6 +75,10 @@ test('rewriteVersionFile updates each published version site', () => {
     rewriteVersionFile('packages/authvora/package.json', '{\n  "version": "0.0.0"\n}\n', '1.0.0'),
     '{\n  "version": "1.0.0"\n}\n',
   )
+  assert.equal(
+    rewriteVersionFile('authvora.integration.json', '{\n  "package_version": "0.0.0"\n}\n', '1.0.0-rc.1'),
+    '{\n  "package_version": "1.0.0-rc.1"\n}\n',
+  )
   assert.throws(() => rewriteVersionFile('README.md', 'version', '0.2.0'), ReleaseError)
 })
 

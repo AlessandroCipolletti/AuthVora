@@ -16,7 +16,12 @@ export const BUMP_KINDS: readonly BumpKind[] = ['patch', 'minor', 'major', 'prer
 export const PRERELEASE_ID = 'beta'
 export const RC_ID = 'rc'
 
-export const VERSION_FILES = ['packages/authvora/package.json', 'packages/authvora/src/version.ts'] as const
+export const VERSION_FILES = [
+  'packages/authvora/package.json',
+  'packages/authvora/src/version.ts',
+  'authvora.integration.json',
+  'packages/authvora/authvora.integration.json',
+] as const
 
 interface ParsedVersion {
   major: number
@@ -137,12 +142,19 @@ export function setExportedConst(source: string, name: string, version: string):
   return replaceOnce(source, new RegExp(`^(export const ${name} = ')[^']*(')$`, 'm'), version, `export const ${name}`)
 }
 
+export function setJsonStringField(text: string, field: string, version: string): string {
+  return replaceOnce(text, new RegExp(`^(\\s*"${field}":\\s*")[^"]*(")`, 'm'), version, `"${field}" field`)
+}
+
 export function rewriteVersionFile(relativePath: string, text: string, version: string): string {
   switch (relativePath) {
     case 'packages/authvora/package.json':
       return setPackageVersion(text, version)
     case 'packages/authvora/src/version.ts':
       return setExportedConst(text, 'AUTHVORA_VERSION', version)
+    case 'authvora.integration.json':
+    case 'packages/authvora/authvora.integration.json':
+      return setJsonStringField(text, 'package_version', version)
     default:
       throw new ReleaseError(`No version rewrite for ${relativePath}.`)
   }
