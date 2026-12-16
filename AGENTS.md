@@ -11,10 +11,13 @@ From the repository root, with pnpm and Node `>=22.13`:
 ```bash
 pnpm install
 pnpm run ci
+pnpm run verify
 node packages/authvora/bin/authvora.js --help
 ```
 
-`pnpm run ci` typechecks the package and `examples/`, runs ESLint, runs the package tests, runs the release-script tests, checks branding, runs `pnpm manifest:check`, and runs recipes. GitHub Actions runs the same command on every push and pull request to `main` or `master`. `manifest:check` fails when a `tested` feature has no allowlisted test file, when the two capability files differ, or when `llms.txt` drops a required agent page. The package tests include doctor and `authvora import`.
+`pnpm run ci` typechecks the package and `examples/`, runs ESLint, checks branding, and runs `pnpm manifest:check`. It does not run tests. Husky pre-commit runs `pnpm run ci`. GitHub Actions runs the same script on every push and pull request to `main` or `master`. `manifest:check` fails when a `tested` feature has no allowlisted test file, when the two capability files differ, or when `llms.txt` drops a required agent page.
+
+`pnpm run verify` runs `pnpm run ci`, the package tests, the release-script tests, and `pnpm run recipes`. Run verify before opening a pull request. The package tests include doctor and `authvora import`.
 
 `pnpm run recipes` runs `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `fake-facebook-login`, `fake-github-login`, `fake-apple-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, `webhook-delivery`, and `import-existing`. `admin-search` uses a temporary SQLite file so the host can set `is_admin`. `webhook-delivery` listens on loopback. The others use in-memory SQLite. Optional database drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
 
@@ -25,6 +28,11 @@ node packages/authvora/bin/authvora.js --help
 - `createAuthvora({ storage: { databaseUrl }, features, autoMigrate: false })` opens the database and returns `migrate`, `doctor`, `features`, `users`, `sessions`, `email`, `password`, `loginMethods`, `oauth`, `passkeys`, `totp`, `emailOtp`, `tenants`, `apiKeys`, `admin`, `mcp`, and `webhooks`. `createAuthvoraHandler` mounts signup, login, logout, refresh, verify, `PATCH /v1/me`, session list and revoke, `GET /v1/login-methods`, the OAuth routes, passkey routes, TOTP routes, email OTP routes, tenant routes, and, when those features are enabled, email confirm/resend, password reset, tenant API key rotate, `GET /v1/me/export`, admin user search, the MCP OAuth routes, and the webhook admin routes. `authvora webhooks deliver` sends due deliveries. `authvora/mcp` exports PKCE and authorize URL helpers. Importing this package does not migrate. `autoMigrate` defaults to false. `auth.import` upserts users, tenants, and members.
 - `packages/authvora/capabilities.json` marks `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` `tested` because their allowlisted tests exist. Do not mark another feature `tested` without that allowlist, docs, and a recipe. `docs/agents/capabilities.json` must stay identical.
 - Architecture choices are accepted in `adr/` (0000–0022). The index is [llms.txt](llms.txt). Change a decision with a new ADR. Do not silently edit an accepted decision.
+
+## Git and collaboration
+
+- Direct pushes to `main` or `master` are for the repository owner only. Other contributors use pull requests.
+- On GitHub, protect the default branch: require a pull request before merge and restrict who can push (owner only).
 
 ## Safety
 

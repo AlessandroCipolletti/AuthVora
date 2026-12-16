@@ -188,8 +188,8 @@ function checkNotPublished(version: string, hasToken: boolean): void {
 }
 
 function runChecks(): void {
-  step('Typecheck, lint, package tests, release tests, branding, manifest, and recipes (pnpm run ci)')
-  run('pnpm', ['run', 'ci'])
+  step('Typecheck, lint, tests, branding, manifest, and recipes (pnpm run verify)')
+  run('pnpm', ['run', 'verify'])
   const dirty = git(['status', '--porcelain'])
   if (dirty !== '') {
     throw new ReleaseError(`The checks changed tracked files. The release stops before the version bump:\n${dirty}`)

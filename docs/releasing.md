@@ -18,14 +18,14 @@ An explicit version must parse as `X.Y.Z`, `X.Y.Z-beta.N`, or `X.Y.Z-rc.N` and m
 
 ## Before you run it
 
-`pnpm run ci` must pass on this machine. The release runs it once. CI is typecheck, ESLint, the package tests, the release-script tests, the branding check, `pnpm manifest:check`, and recipes. There is no separate recipes command and no Docker step.
+`pnpm run verify` must pass on this machine. The release runs it once. Verify is `pnpm run ci` (typecheck, ESLint, branding, `pnpm manifest:check`) plus the package tests, the release-script tests, and recipes. There is no Docker step.
 
 ## What it does
 
 1. Checks the git tree is clean, the branch is `master`, and `HEAD` equals `origin/master` (it fetches first). Push and wait for CI before releasing. A dry run uses the same git checks.
 2. Loads the npm token and creates a temporary npmrc (see below). A dry run continues when no token is set.
 3. Works out the new version, rewrites `CHANGELOG.md` in memory (and fails here if that is not safe), checks the git tag `vX.Y.Z` is free locally and on origin, and checks `authvora@X.Y.Z` is not on the registry.
-4. Runs `pnpm run ci`. A failure stops the release before anything is bumped. If that command changes a tracked file, the release stops as well.
+4. Runs `pnpm run verify`. A failure stops the release before anything is bumped. If that command changes a tracked file, the release stops as well.
 5. On a real release, bumps the published version, then builds with `pnpm build`. A dry run builds the current version and does not write those files. The version sites are `packages/authvora/package.json`, `AUTHVORA_VERSION` in `packages/authvora/src/version.ts`, and `package_version` in `authvora.integration.json` (root and `packages/authvora/`, kept identical). CLI `--help` and MCP authorization-server discovery read that constant. Both capability manifests keep schema `version: 1`. That number is not the package version.
 6. Runs `npm pack --json --dry-run` and checks the file list. `LICENSE`, `README.md`, `llms.txt`, `authvora.integration.json`, `package.json`, `capabilities.json`, `bin/`, `dist/`, and `schemas/` must be there, and nothing else: no tests, no sources. The build copies `README.md`, `LICENSE`, `llms.txt`, and `authvora.integration.json` from the repository root into this package.
 7. Updates `CHANGELOG.md` when the release is stable, commits `release: vX.Y.Z` (hooks are skipped because step 4 just ran the same checks), and tags `vX.Y.Z`.

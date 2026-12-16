@@ -619,6 +619,6 @@ pnpm run ci
 node packages/authvora/bin/authvora.js --help
 ```
 
-`pnpm run ci` typechecks, lints, runs the package tests and the release-script tests, checks branding, runs `pnpm manifest:check`, and runs the recipes. Public imports are `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, and `authvora/mcp`. Contributor rules are in [AGENTS.md](AGENTS.md). Publishing is a maintainer action ([docs/releasing.md](docs/releasing.md)).
+`pnpm run ci` typechecks, lints, checks branding, and runs `pnpm manifest:check`. Husky pre-commit runs that script. `pnpm run verify` adds the package tests, release-script tests, and recipes. Public imports are `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, and `authvora/mcp`. Contributor rules are in [AGENTS.md](AGENTS.md). Publishing is a maintainer action ([docs/releasing.md](docs/releasing.md)).
 
 License: MIT.
