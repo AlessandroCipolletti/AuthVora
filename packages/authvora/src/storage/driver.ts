@@ -291,14 +291,32 @@ class MysqlDriver implements SqlDriver {
   }
 }
 
-type ModuleLoader = (moduleName: string) => Promise<any>
+type ModuleLoader = (moduleName: string) => Promise<unknown>
 
-function defaultLoad(moduleName: string): Promise<any> {
-  const importer = new Function('moduleName', 'return import(moduleName)') as (name: string) => Promise<any>
+function defaultLoad(moduleName: string): Promise<unknown> {
+  const importer = new Function('moduleName', 'return import(moduleName)') as (name: string) => Promise<unknown>
   return importer(moduleName)
 }
 
-async function loadOptional(moduleName: string, load: ModuleLoader = defaultLoad): Promise<any> {
+function moduleExports(loaded: unknown): Record<string, unknown> {
+  return loaded !== null && typeof loaded === 'object' ? (loaded as Record<string, unknown>) : {}
+}
+
+function exported(record: Record<string, unknown>, name: string): unknown {
+  const nested = record.default
+  const fromDefault = nested !== null && typeof nested === 'object' ? (nested as Record<string, unknown>)[name] : undefined
+  return record[name] ?? fromDefault
+}
+
+function readConstructor<Args extends unknown[], Instance>(value: unknown): (new (...args: Args) => Instance) | undefined {
+  return typeof value === 'function' ? (value as new (...args: Args) => Instance) : undefined
+}
+
+function readFunction<Args extends unknown[], Result>(value: unknown): ((...args: Args) => Result) | undefined {
+  return typeof value === 'function' ? (value as (...args: Args) => Result) : undefined
+}
+
+async function loadOptional(moduleName: string, load: ModuleLoader = defaultLoad): Promise<unknown> {
   try {
     return await load(moduleName)
   } catch (error) {
@@ -311,12 +329,12 @@ async function openSqlite(databaseUrl: string, implementation: SqliteImplementat
   const path = sqlitePath(databaseUrl)
   const file = path !== ':memory:'
   if (implementation === 'better-sqlite3') {
-    const loaded = await loadOptional('better-sqlite3', load)
-    const Database = loaded.default ?? loaded
-    if (typeof Database !== 'function') {
+    const loaded = moduleExports(await loadOptional('better-sqlite3', load))
+    const Database = readConstructor<[string], SyncDatabase>(loaded.default ?? loaded)
+    if (!Database) {
       throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "better-sqlite3" is not installed.')
     }
-    return new SqliteDriver(new Database(path) as SyncDatabase, implementation, file)
+    return new SqliteDriver(new Database(path), implementation, file)
   }
   return new SqliteDriver(new DatabaseSync(path) as SyncDatabase, implementation, file)
 }
@@ -337,16 +355,16 @@ export async function openDriver(
     }
   }
   if (isPostgresUrl(databaseUrl)) {
-    const pg = await loadOptional('pg', load)
-    const Pool = pg.Pool ?? pg.default?.Pool
-    if (typeof Pool !== 'function') {
+    const pg = moduleExports(await loadOptional('pg', load))
+    const Pool = readConstructor<[{ connectionString: string }], ConstructorParameters<typeof PostgresDriver>[0]>(exported(pg, 'Pool'))
+    if (!Pool) {
       throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "pg" is not installed.')
     }
     return new PostgresDriver(new Pool({ connectionString: databaseUrl }))
   }
-  const mysql = await loadOptional('mysql2/promise', load)
-  const createPool = mysql.createPool ?? mysql.default?.createPool
-  if (typeof createPool !== 'function') {
+  const mysql = moduleExports(await loadOptional('mysql2/promise', load))
+  const createPool = readFunction<[string], ConstructorParameters<typeof MysqlDriver>[0]>(exported(mysql, 'createPool'))
+  if (!createPool) {
     throw new AuthvoraError('STORAGE_DRIVER_MISSING', 'Optional package "mysql2" is not installed.')
   }
   return new MysqlDriver(createPool(mysqlConnectionUrl(databaseUrl)))
