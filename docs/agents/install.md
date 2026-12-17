@@ -11,6 +11,8 @@ authvora doctor --json
 
 The published tarball also contains `README.md` (the feature catalog), `llms.txt`, `capabilities.json`, and `authvora.integration.json`. The pages under `docs/agents/` stay in the repository. `authvora features list` prints tables, routes, events, and env keys. `authvora manifest --json` prints the tested ids.
 
+The host project's env file holds the AuthVora variables. The catalog is [.env.example](../../.env.example). AuthVora does not load it. `authvora init --apply` writes a short `.env.authvora.example` in the host directory. The repository catalog lists every supported key.
+
 Imports:
 
 - `authvora/server`

@@ -198,7 +198,7 @@ function envFileContains(file: string, key: string): boolean {
 }
 
 function envExample(features: string): string {
-  return `AUTHVORA_DATABASE_URL=sqlite:./authvora.sqlite
+  return `AUTHVORA_DATABASE_URL=postgres://authvora:authvora@127.0.0.1:5432/authvora
 AUTHVORA_JWT_SECRET=replace-with-at-least-32-random-characters
 AUTHVORA_FEATURES=${features}
 AUTHVORA_LOGIN_METHODS=password

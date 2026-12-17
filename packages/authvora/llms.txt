@@ -9,6 +9,7 @@ Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control 
 - [Full index](llms-full.txt)
 - [Agents working on this repo](AGENTS.md)
 - [Skill](skills/authvora/SKILL.md) — password signup and login; do not hand-roll sessions or an MCP authorization server
+- [Environment catalog](.env.example) — keys the host project includes. AuthVora does not load this file.
 - [Install](docs/agents/install.md)
 - [Host integration](docs/agents/host-integration.md) — mount core auth
 - [Init](docs/agents/init.md)
