@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora, redactMessage, verifyWebhookSignature } from 'authvora/server'
+import { createAuthvora, redactMessage, verifyWebhookSignature, AuthvoraError, type AuthvoraConfigInput, type AuthvoraEvent, type SignupInput } from 'authvora/server'
+import { createdWebhook, rejected, type AuthHandler, requireRecord, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP|WEBHOOK)_/.test(key)) delete process.env[key]
@@ -21,7 +22,7 @@ const KEY = 'webhook-encryption-key-with-entropy-01'
 const PASSWORD = 'Password1'
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['webhooks'],
@@ -38,19 +39,19 @@ function open(overrides = {}) {
     oauth: {},
     webhooks: { encryptionKey: KEY, allowLoopback: true },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function signupInput(email = 'ada@example.com') {
+function signupInput(email = 'ada@example.com'): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true }
 }
 
-function fileDatabase() {
+function fileDatabase(): { dir: string; databaseUrl: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'authvora-wh-'))
   return { dir, databaseUrl: `sqlite:${path.join(dir, 'auth.sqlite')}` }
 }
 
-function withFile(databaseUrl, fn) {
+function withFile<T>(databaseUrl: string, fn: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(databaseUrl.slice('sqlite:'.length))
   try {
     return fn(db)
@@ -59,11 +60,11 @@ function withFile(databaseUrl, fn) {
   }
 }
 
-function bearer(token) {
+function bearer(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` }
 }
 
-async function call(handler, method, pathname, body, headers = {}) {
+async function call(handler: AuthHandler, method: string, pathname: string, body?: unknown, headers: Record<string, string> = {}) {
   const response = await handler(
     new Request(`http://127.0.0.1${pathname}`, {
       method,
@@ -75,8 +76,24 @@ async function call(handler, method, pathname, body, headers = {}) {
   return { status: response.status, body: text ? JSON.parse(text) : null, headers: response.headers }
 }
 
-function listen(handler) {
-  const received = []
+interface HookHit {
+  body: string
+  event: string | undefined
+  timestamp: string | undefined
+  signature: string | undefined
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value
+}
+
+function listen(handler: (index: number, body: string) => number): Promise<{
+  server: ReturnType<typeof createServer>
+  received: HookHit[]
+  url: string
+  close: () => Promise<void>
+}> {
+  const received: HookHit[] = []
   const server = createServer((req, res) => {
     let body = ''
     req.setEncoding('utf8')
@@ -87,9 +104,9 @@ function listen(handler) {
       const status = handler(received.length, body)
       received.push({
         body,
-        event: req.headers['x-authvora-event'],
-        timestamp: req.headers['x-authvora-timestamp'],
-        signature: req.headers['x-authvora-signature'],
+        event: headerValue(req.headers['x-authvora-event']),
+        timestamp: headerValue(req.headers['x-authvora-timestamp']),
+        signature: headerValue(req.headers['x-authvora-signature']),
       })
       res.writeHead(status, { location: status >= 300 && status < 400 ? 'http://169.254.169.254/latest' : '' })
       res.end('ok')
@@ -104,7 +121,7 @@ function listen(handler) {
         received,
         url: `http://127.0.0.1:${port}/hook`,
         close: () =>
-          new Promise((done) => {
+          new Promise<void>((done) => {
             server.close(() => done())
           }),
       })
@@ -112,14 +129,6 @@ function listen(handler) {
   })
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  throw new Error('expected rejection')
-}
 
 test('verifyWebhookSignature rejects a bad signature and a stale timestamp', () => {
   const secret = `awhsec_${'ab'.repeat(32)}`
@@ -164,7 +173,7 @@ test('webhook URLs reject link-local, metadata, and private addresses', async ()
       const error = await rejected(auth.webhooks.upsertEndpoint({ url }))
       assert.equal(error.code, 'WEBHOOK_URL_REJECTED', url)
     }
-    const created = await auth.webhooks.upsertEndpoint({ url: 'https://203.0.113.10/hook' })
+    const created = createdWebhook(await auth.webhooks.upsertEndpoint({ url: 'https://203.0.113.10/hook' }))
     assert.match(created.secret, /^awhsec_[0-9a-f]{64}$/)
     assert.equal(created.url, 'https://203.0.113.10/hook')
   } finally {
@@ -185,7 +194,7 @@ test('loopback URLs require the allow flag', async () => {
 })
 
 test('a local catcher receives one signed event and a replay is not sent again', async () => {
-  const seen = []
+  const seen: AuthvoraEvent[] = []
   const catcher = await listen(() => 200)
   const auth = open({
     hooks: {
@@ -195,7 +204,7 @@ test('a local catcher receives one signed event and a replay is not sent again',
     },
   })
   try {
-    const endpoint = await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] })
+    const endpoint = createdWebhook(await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] }))
     await auth.users.signup(signupInput())
     const first = await auth.webhooks.deliverDue()
     assert.equal(first.delivered, 1)
@@ -255,7 +264,7 @@ test('a failed delivery schedules nextAttemptAt and a later attempt can succeed'
     now: () => new Date(now),
   })
   try {
-    const endpoint = await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] })
+    const endpoint = createdWebhook(await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] }))
     await auth.users.signup(signupInput())
     const failed = await auth.webhooks.deliverDue()
     assert.equal(failed.delivered, 0)
@@ -264,9 +273,9 @@ test('a failed delivery schedules nextAttemptAt and a later attempt can succeed'
     const row = withFile(databaseUrl, (db) =>
       db.prepare('SELECT status, attempts, next_attempt_at, endpoint_id, event_id FROM authvora_webhook_deliveries').get(),
     )
-    assert.equal(row.status, 'pending')
-    assert.equal(row.attempts, 1)
-    assert.equal(row.next_attempt_at, '2026-06-01T00:00:02.000Z')
+    assert.equal(defined(row).status, 'pending')
+    assert.equal(defined(row).attempts, 1)
+    assert.equal(defined(row).next_attempt_at, '2026-06-01T00:00:02.000Z')
     assert.throws(
       () =>
         withFile(databaseUrl, (db) => {
@@ -274,9 +283,9 @@ test('a failed delivery schedules nextAttemptAt and a later attempt can succeed'
             `INSERT INTO authvora_webhook_deliveries (
             id, endpoint_id, event_id, event, payload_json, status, attempts, next_attempt_at, created_at, updated_at
           ) VALUES (?, ?, ?, 'user.created', '{}', 'pending', 0, ?, ?, ?)`,
-          ).run(randomUUID(), row.endpoint_id, row.event_id, row.next_attempt_at, row.next_attempt_at, row.next_attempt_at)
+          ).run(randomUUID(), defined(row).endpoint_id, defined(row).event_id, defined(row).next_attempt_at, defined(row).next_attempt_at, defined(row).next_attempt_at)
         }),
-      (error) => /unique/i.test(error.message),
+      (error: unknown) => error instanceof Error && /unique/i.test(error.message),
     )
     const early = await auth.webhooks.deliverDue()
     assert.equal(early.delivered, 0)
@@ -305,7 +314,7 @@ test('a failed delivery schedules nextAttemptAt and a later attempt can succeed'
 test('redirects are not followed and a client error is not retried', async () => {
   const redirect = await listen(() => 302)
   const missing = await listen(() => 400)
-  const seen = []
+  const seen: string[] = []
   const auth = open({
     hooks: {
       onEvent: (event) => {
@@ -314,8 +323,8 @@ test('redirects are not followed and a client error is not retried', async () =>
     },
   })
   try {
-    await auth.webhooks.upsertEndpoint({ url: redirect.url, events: ['user.created'] })
-    await auth.webhooks.upsertEndpoint({ url: missing.url, events: ['session.created'] })
+    createdWebhook(await auth.webhooks.upsertEndpoint({ url: redirect.url, events: ['user.created'] }))
+    createdWebhook(await auth.webhooks.upsertEndpoint({ url: missing.url, events: ['session.created'] }))
     await auth.users.signup(signupInput())
     const report = await auth.webhooks.deliverDue()
     assert.equal(report.delivered, 0)
@@ -340,7 +349,7 @@ test('disabled endpoints and unknown filters stay quiet', async () => {
   const catcher = await listen(() => 200)
   const auth = open()
   try {
-    const endpoint = await auth.webhooks.upsertEndpoint({ url: catcher.url, enabled: false })
+    const endpoint = createdWebhook(await auth.webhooks.upsertEndpoint({ url: catcher.url, enabled: false }))
     const bad = await rejected(auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['webhook.delivered'] }))
     assert.equal(bad.code, 'INVALID_INPUT')
     const unknown = await rejected(auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['nope'] }))
@@ -352,7 +361,7 @@ test('disabled endpoints and unknown filters stay quiet', async () => {
     assert.equal(quiet.delivered, 0)
     assert.equal(catcher.received.length, 0)
     const enabled = await auth.webhooks.upsertEndpoint({ id: endpoint.id, enabled: true, events: ['session.created'] })
-    assert.equal(enabled.secret, undefined)
+    assert.equal('secret' in enabled, false)
     await auth.users.signup(signupInput('grace@example.com'))
     const sent = await auth.webhooks.deliverDue()
     assert.equal(sent.delivered, 1)
@@ -374,7 +383,7 @@ test('disabling an endpoint leaves the pending row unsent', async () => {
   const { dir, databaseUrl } = fileDatabase()
   const auth = open({ storage: { databaseUrl } })
   try {
-    const endpoint = await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] })
+    const endpoint = createdWebhook(await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] }))
     await auth.users.signup(signupInput())
     const before = withFile(databaseUrl, (db) =>
       db.prepare('SELECT status, attempts, next_attempt_at FROM authvora_webhook_deliveries').get(),
@@ -387,9 +396,9 @@ test('disabling an endpoint leaves the pending row unsent', async () => {
     const after = withFile(databaseUrl, (db) =>
       db.prepare('SELECT status, attempts, next_attempt_at FROM authvora_webhook_deliveries').get(),
     )
-    assert.equal(after.status, 'pending')
-    assert.equal(after.attempts, 0)
-    assert.equal(after.next_attempt_at, before.next_attempt_at)
+    assert.equal(defined(after).status, 'pending')
+    assert.equal(defined(after).attempts, 0)
+    assert.equal(defined(after).next_attempt_at, defined(before).next_attempt_at)
   } finally {
     await auth.close()
     await catcher.close()
@@ -504,7 +513,7 @@ test('doctor requires a webhook encryption key outside test mode', async () => {
     const report = await development.doctor()
     assert.equal(report.ok, true)
     assert.ok(report.warnings.includes('WEBHOOK_KEY_WEAK'))
-    assert.equal(report.config.hasWebhookEncryptionKey, true)
+    assert.equal(requireRecord(report.config).hasWebhookEncryptionKey, true)
     assert.equal(JSON.stringify(report.config).includes('short'), false)
   } finally {
     await development.close()
@@ -520,7 +529,7 @@ test('doctor requires a webhook encryption key outside test mode', async () => {
     const report = await ready.doctor()
     assert.equal(report.ok, true)
     assert.equal(report.checks.some((check) => check.code === 'WEBHOOK_KEY_OK'), true)
-    assert.equal(report.config.hasWebhookEncryptionKey, true)
+    assert.equal(requireRecord(report.config).hasWebhookEncryptionKey, true)
     assert.equal(JSON.stringify(report).includes(KEY), false)
   } finally {
     await ready.close()
@@ -534,11 +543,11 @@ test('doctor requires a webhook encryption key outside test mode', async () => {
         jwtSecret: STRONG,
         webhooks: { encryptionKey: KEY, allowLoopback: true },
       }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 })
 
-function runCli(args, env) {
+function runCli(args: string[], env: NodeJS.ProcessEnv): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const child = spawn(process.execPath, ['bin/authvora.js', ...args], { cwd: packageRoot, env })
   let stdout = ''
   let stderr = ''
@@ -576,11 +585,11 @@ test('autoDeliver and the deliver command post the signed body', async () => {
       webhooks: { encryptionKey: KEY, allowLoopback: true, autoDeliver: true, pollIntervalMs: 200 },
     })
     try {
-      const endpoint = await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] })
+      const endpoint = createdWebhook(await auth.webhooks.upsertEndpoint({ url: catcher.url, events: ['user.created'] }))
       await auth.users.signup(signupInput())
       const start = Date.now()
       while (catcher.received.length === 0 && Date.now() - start < 3000) {
-        await new Promise((resolve) => setTimeout(resolve, 40))
+        await new Promise<void>((resolve) => setTimeout(resolve, 40))
       }
       assert.equal(catcher.received.length, 1)
       assert.equal(

@@ -6,7 +6,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora, redactMessage } from 'authvora/server'
+import { createAuthvora, redactMessage, type AuthvoraConfigInput, type AuthvoraEvent, type SignupInput } from 'authvora/server'
+import { present, rejected, type AuthHandler, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -16,11 +17,11 @@ const SECRET = 'test-secret-test-secret-test-secret'
 const PASSWORD = 'Password1'
 const FEATURES = ['tenancy', 'tenant-api-keys', 'account-lifecycle', 'admin-users', 'oauth-google']
 
-function sha256(value) {
+function sha256(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: FEATURES,
@@ -36,19 +37,19 @@ function open(overrides = {}) {
     signupMode: 'open',
     oauth: {},
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function signupInput(email, extra = {}) {
+function signupInput(email: string, extra: Partial<SignupInput> = {}): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true, firstName: 'Ada', ...extra }
 }
 
-function fileDatabase() {
+function fileDatabase(): { dir: string; databaseUrl: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'authvora-lifecycle-'))
   return { dir, databaseUrl: `sqlite:${path.join(dir, 'auth.sqlite')}` }
 }
 
-function withFile(databaseUrl, fn) {
+function withFile<T>(databaseUrl: string, fn: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(databaseUrl.slice('sqlite:'.length))
   try {
     return fn(db)
@@ -57,16 +58,8 @@ function withFile(databaseUrl, fn) {
   }
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
-function call(handler, method, pathname, body, headers = {}) {
+function call(handler: AuthHandler, method: string, pathname: string, body?: unknown, headers: Record<string, string> = {}) {
   return handler(
     new Request(`http://127.0.0.1${pathname}`, {
       method,
@@ -76,17 +69,17 @@ function call(handler, method, pathname, body, headers = {}) {
   )
 }
 
-function bearer(token) {
+function bearer(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` }
 }
 
-async function bodyOf(response) {
+async function bodyOf(response: Response) {
   return { status: response.status, body: await response.json(), headers: response.headers }
 }
 
 test('api keys rotate once, verify the founder, and reject a forged key', async () => {
-  const events = []
-  const revealed = []
+  const events: AuthvoraEvent[] = []
+  const revealed: string[] = []
   const { databaseUrl } = fileDatabase()
   const auth = open({
     storage: { databaseUrl },
@@ -100,7 +93,7 @@ test('api keys rotate once, verify the founder, and reject a forged key', async 
   try {
     const ada = await auth.users.signup(signupInput('ada@example.com'))
     const grace = await auth.users.signup(signupInput('grace@example.com'))
-    const invite = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' })
+    const invite = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'grace@example.com' })
     await auth.tenants.acceptInvite(grace.accessToken, invite.token)
     const denied = await bodyOf(await call(handler, 'POST', `/v1/tenants/${ada.tenantId}/api-keys/rotate`, {}, bearer(grace.accessToken)))
     assert.equal(denied.status, 403)
@@ -133,7 +126,7 @@ test('api keys rotate once, verify the founder, and reject a forged key', async 
     assert.equal(invalid.message.includes(forged), false)
     const malformed = await rejected(auth.apiKeys.verify('not-a-key'))
     assert.equal(malformed.code, 'INVALID_API_KEY')
-    const again = await auth.apiKeys.rotate(ada.accessToken, ada.tenantId)
+    const again = await auth.apiKeys.rotate(ada.accessToken, present(ada.tenantId))
     revealed.push(rotated.body.apiKey, again.apiKey)
     assert.notEqual(again.apiKey, rotated.body.apiKey)
     assert.equal(again.createdAt, rotated.body.createdAt)
@@ -141,7 +134,7 @@ test('api keys rotate once, verify the founder, and reject a forged key', async 
     assert.equal(stale.code, 'INVALID_API_KEY')
     const current = await auth.apiKeys.verify(again.apiKey)
     assert.equal(current.founderUserId, ada.user.id)
-    await auth.tenants.transferFounder(ada.accessToken, ada.tenantId, { userId: grace.user.id })
+    await auth.tenants.transferFounder(ada.accessToken, present(ada.tenantId), { userId: grace.user.id })
     const moved = await auth.apiKeys.verify(again.apiKey)
     assert.equal(moved.founderUserId, grace.user.id)
     assert.equal(moved.tenantId, ada.tenantId)
@@ -151,7 +144,7 @@ test('api keys rotate once, verify the founder, and reject a forged key', async 
     assert.equal(blockedKey.message.includes(again.apiKey), false)
     assert.equal(redactMessage(new Error(`leak ${again.apiKey}`)).includes(again.apiKey), false)
     const status = await auth.migrationStatus()
-    assert.equal(status.features.find((feature) => feature.feature === 'tenant-api-keys').applied, true)
+    assert.equal(defined(status.features.find((feature) => feature.feature === 'tenant-api-keys')).applied, true)
   } finally {
     await auth.close()
   }
@@ -159,10 +152,10 @@ test('api keys rotate once, verify the founder, and reject a forged key', async 
   withFile(databaseUrl, (db) => {
     const rows = db.prepare('SELECT prefix, secret_hash FROM authvora_tenant_api_keys').all()
     assert.equal(rows.length, 1)
-    assert.equal(rows[0].prefix.length, 12)
-    assert.match(rows[0].secret_hash, /^[a-f0-9]{64}$/)
+    assert.equal(present(defined(rows[0]).prefix).length, 12)
+    assert.match(present(rows[0].secret_hash), /^[a-f0-9]{64}$/)
     const dump = JSON.stringify(db.prepare('SELECT * FROM authvora_tenant_api_keys').all())
-    assert.equal(dump.includes(rows[0].secret_hash), true)
+    assert.equal(dump.includes(present(rows[0].secret_hash)), true)
     for (const secret of revealed) assert.equal(dump.includes(secret), false)
   })
 })
@@ -189,12 +182,12 @@ test('session list shows the current request and revoke leaves the other session
     const listed = await bodyOf(await call(handler, 'GET', '/v1/sessions', undefined, bearer(login.body.accessToken)))
     assert.equal(listed.status, 200)
     assert.equal(listed.body.currentSessionId, login.body.sessionId)
-    const current = listed.body.sessions.find((session) => session.current === true)
+    const current = listed.body.sessions.find((session: { id: string; current?: boolean }) => session.current === true)
     assert.equal(current.id, login.body.sessionId)
     assert.equal(current.ip, '203.0.113.9')
     assert.equal(current.userAgent, 'LoginAgent/2')
     assert.equal(current.label, 'Laptop')
-    assert.equal(listed.body.sessions.some((session) => session.id === signup.body.sessionId && session.current === false), true)
+    assert.equal(listed.body.sessions.some((session: { id: string; current?: boolean }) => session.id === signup.body.sessionId && session.current === false), true)
     const missing = await bodyOf(await call(handler, 'GET', '/v1/sessions'))
     assert.equal(missing.status, 401)
     assert.equal(missing.body.code, 'SESSION_EXPIRED')
@@ -233,7 +226,7 @@ test('cookie session delete requires the csrf header', async () => {
     const signup = await call(handler, 'POST', '/v1/signup', signupInput('ada@example.com'), { 'x-authvora-csrf': '1' })
     assert.equal(signup.status, 201)
     const cookie = signup.headers.getSetCookie().find((line) => line.startsWith('authvora_access='))
-    const header = cookie.split(';')[0]
+    const header = defined(cookie).split(';')[0]
     const denied = await bodyOf(await call(handler, 'DELETE', '/v1/sessions?all=1', {}, { cookie: header }))
     assert.equal(denied.status, 403)
     assert.equal(denied.body.code, 'CSRF_FAILED')
@@ -246,8 +239,8 @@ test('cookie session delete requires the csrf header', async () => {
 })
 
 test('disable, blacklist, and soft delete block login; hard delete removes rows', async () => {
-  const deleted = []
-  const events = []
+  const deleted: Array<'soft' | 'hard'> = []
+  const events: string[] = []
   const { databaseUrl } = fileDatabase()
   const auth = open({
     storage: { databaseUrl },
@@ -270,11 +263,11 @@ test('disable, blacklist, and soft delete block login; hard delete removes rows'
     await auth.users.disable(disabled.user.id)
     assert.equal(events.filter((name) => name === 'user.disabled').length, disabledCount)
     const disabledRow = await auth.users.get(disabled.user.id)
-    assert.equal(disabledRow.disabled, true)
-    assert.equal(disabledRow.deletedAt, null)
+    assert.equal(defined(disabledRow).disabled, true)
+    assert.equal(defined(disabledRow).deletedAt, null)
 
     const blocked = await auth.users.signup(signupInput('blocked@example.com'))
-    const blockedKey = await auth.apiKeys.rotate(blocked.accessToken, blocked.tenantId)
+    const blockedKey = await auth.apiKeys.rotate(blocked.accessToken, present(blocked.tenantId))
     await auth.users.blacklist(blocked.user.id)
     const blockedSession = await rejected(auth.sessions.verifyAccess(blocked.accessToken))
     assert.equal(blockedSession.code, 'SESSION_REVOKED')
@@ -283,12 +276,12 @@ test('disable, blacklist, and soft delete block login; hard delete removes rows'
     const blockedKeyCheck = await rejected(auth.apiKeys.verify(blockedKey.apiKey))
     assert.equal(blockedKeyCheck.code, 'ACCOUNT_DISABLED')
     const blockedRow = await auth.users.get(blocked.user.id)
-    assert.equal(blockedRow.blacklisted, true)
-    assert.equal(blockedRow.disabled, false)
+    assert.equal(defined(blockedRow).blacklisted, true)
+    assert.equal(defined(blockedRow).disabled, false)
 
     const soft = await auth.users.signup(signupInput('soft@example.com'))
     const softToken = soft.accessToken
-    const softKey = await auth.apiKeys.rotate(soft.accessToken, soft.tenantId)
+    const softKey = await auth.apiKeys.rotate(soft.accessToken, present(soft.tenantId))
     await auth.users.softDelete(soft.user.id)
     assert.deepEqual(deleted, ['soft'])
     const softLogin = await rejected(auth.users.login({ email: 'soft@example.com', password: PASSWORD }))
@@ -300,17 +293,17 @@ test('disable, blacklist, and soft delete block login; hard delete removes rows'
     const reuse = await rejected(auth.users.signup(signupInput('soft@example.com')))
     assert.equal(reuse.code, 'EMAIL_IN_USE')
     const softRow = await auth.users.get(soft.user.id)
-    assert.equal(typeof softRow.deletedAt, 'string')
+    assert.equal(typeof defined(softRow).deletedAt, 'string')
     assert.equal(events.includes('user.soft_deleted'), true)
 
     const shared = await auth.users.signup(signupInput('shared@example.com'))
     const guest = await auth.users.signup(signupInput('guest@example.com'))
-    const invite = await auth.tenants.invite(shared.accessToken, shared.tenantId, { email: 'guest@example.com' })
+    const invite = await auth.tenants.invite(shared.accessToken, present(shared.tenantId), { email: 'guest@example.com' })
     await auth.tenants.acceptInvite(guest.accessToken, invite.token)
     const blockedDelete = await rejected(auth.users.hardDelete(shared.user.id))
     assert.equal(blockedDelete.code, 'INVALID_INPUT')
-    assert.equal((await auth.users.get(shared.user.id)).email, 'shared@example.com')
-    const sharedKey = await auth.apiKeys.rotate(shared.accessToken, shared.tenantId)
+    assert.equal(defined(await auth.users.get(shared.user.id)).email, 'shared@example.com')
+    const sharedKey = await auth.apiKeys.rotate(shared.accessToken, present(shared.tenantId))
     await auth.users.hardDelete(guest.user.id)
     const sharedStill = await auth.apiKeys.verify(sharedKey.apiKey)
     assert.equal(sharedStill.founderUserId, shared.user.id)
@@ -319,7 +312,7 @@ test('disable, blacklist, and soft delete block login; hard delete removes rows'
     const solo = await auth.users.signup(signupInput('solo@example.com', { firstName: 'Solo' }))
     const soloId = solo.user.id
     const soloTenant = solo.tenantId
-    const soloKey = await auth.apiKeys.rotate(solo.accessToken, soloTenant)
+    const soloKey = await auth.apiKeys.rotate(solo.accessToken, present(soloTenant))
     await auth.users.hardDelete(soloId)
     assert.deepEqual(deleted, ['soft', 'hard', 'hard'])
     assert.equal(events.includes('user.hard_deleted'), true)
@@ -342,7 +335,7 @@ test('disable, blacklist, and soft delete block login; hard delete removes rows'
       assert.equal(passwords.length, 0)
       assert.equal(tenant, undefined)
       assert.equal(key, undefined)
-      assert.equal(typeof sharedKeyRow.secret_hash, 'string')
+      assert.equal(typeof defined(sharedKeyRow).secret_hash, 'string')
       assert.equal(JSON.stringify(sharedKeyRow).includes(soloKey.apiKey), false)
       assert.equal(audit.length, 0)
     })
@@ -352,7 +345,7 @@ test('disable, blacklist, and soft delete block login; hard delete removes rows'
 })
 
 test('transfer founder updates founderUserId and membership', async () => {
-  const transferred = []
+  const transferred: Array<{ tenantId: string; fromUserId: string; toUserId: string }> = []
   const auth = open({
     features: ['tenancy'],
     hooks: {
@@ -364,10 +357,10 @@ test('transfer founder updates founderUserId and membership', async () => {
   try {
     const ada = await auth.users.signup(signupInput('ada@example.com'))
     const grace = await auth.users.signup(signupInput('grace@example.com'))
-    const invite = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' })
+    const invite = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'grace@example.com' })
     await auth.tenants.acceptInvite(grace.accessToken, invite.token)
     const handler = createAuthvoraHandler({ authvora: auth })
-    const outsider = await rejected(auth.tenants.transferFounder(grace.accessToken, ada.tenantId, { userId: grace.user.id }))
+    const outsider = await rejected(auth.tenants.transferFounder(grace.accessToken, present(ada.tenantId), { userId: grace.user.id }))
     assert.equal(outsider.code, 'TENANT_FORBIDDEN')
     const moved = await bodyOf(
       await call(handler, 'POST', `/v1/tenants/${ada.tenantId}/transfer-founder`, { userId: grace.user.id }, bearer(ada.accessToken)),
@@ -376,9 +369,9 @@ test('transfer founder updates founderUserId and membership', async () => {
     assert.equal(moved.body.tenant.founderUserId, grace.user.id)
     assert.equal(moved.body.isFounder, false)
     assert.equal(moved.body.role, 'owner')
-    const page = await auth.tenants.members(grace.accessToken, ada.tenantId)
-    assert.equal(page.members.find((member) => member.userId === grace.user.id).role, 'owner')
-    assert.equal(page.members.find((member) => member.userId === ada.user.id).role, 'owner')
+    const page = await auth.tenants.members(grace.accessToken, present(ada.tenantId))
+    assert.equal(defined(page.members.find((member) => member.userId === grace.user.id)).role, 'owner')
+    assert.equal(defined(page.members.find((member) => member.userId === ada.user.id)).role, 'owner')
     assert.deepEqual(transferred, [{ tenantId: ada.tenantId, fromUserId: ada.user.id, toUserId: grace.user.id }])
   } finally {
     await auth.close()
@@ -438,14 +431,18 @@ test('gdpr export contains the user, sessions, and identities without secrets', 
   const { databaseUrl } = fileDatabase()
   const auth = open({ storage: { databaseUrl } })
   const ada = await auth.users.signup(signupInput('ada@example.com'))
-  const key = await auth.apiKeys.rotate(ada.accessToken, ada.tenantId)
+  const key = await auth.apiKeys.rotate(ada.accessToken, present(ada.tenantId))
   const userId = ada.user.id
   await auth.close()
   let passwordHash = ''
   let secretHash = ''
   withFile(databaseUrl, (db) => {
-    passwordHash = db.prepare('SELECT password_hash FROM authvora_user_passwords WHERE user_id = ?').get(userId).password_hash
-    secretHash = db.prepare('SELECT secret_hash FROM authvora_tenant_api_keys').get().secret_hash
+    const passwordRow = db.prepare('SELECT password_hash FROM authvora_user_passwords WHERE user_id = ?').get(userId)
+    assert.ok(passwordRow)
+    passwordHash = present(passwordRow.password_hash)
+    const secretRow = db.prepare('SELECT secret_hash FROM authvora_tenant_api_keys').get()
+    assert.ok(secretRow)
+    secretHash = present(secretRow.secret_hash)
     const now = '2026-06-01T00:00:00.000Z'
     db.prepare(
       `INSERT INTO authvora_oauth_identities (id, user_id, provider, subject, email, created_at, updated_at)
@@ -484,7 +481,7 @@ test('cookie api key rotate requires the csrf header', async () => {
     assert.equal(signup.status, 201)
     const created = await signup.json()
     const cookie = signup.headers.getSetCookie().find((line) => line.startsWith('authvora_access='))
-    const header = cookie.split(';')[0]
+    const header = defined(cookie).split(';')[0]
     const denied = await bodyOf(
       await call(handler, 'POST', `/v1/tenants/${created.tenantId}/api-keys/rotate`, {}, { cookie: header }),
     )
@@ -511,11 +508,17 @@ test('a throwing delete hook leaves the account deleted', async () => {
   })
   try {
     const ada = await auth.users.signup(signupInput('ada@example.com'))
-    const failed = await rejected(auth.users.softDelete(ada.user.id))
-    assert.equal(failed.message, 'billing failed')
-    assert.equal(failed.code, undefined)
+    await assert.rejects(
+      () => auth.users.softDelete(ada.user.id),
+      (error: unknown) => {
+        const failed = error as { message?: string; code?: string }
+        assert.equal(failed.message, 'billing failed')
+        assert.equal(failed.code, undefined)
+        return true
+      },
+    )
     const row = await auth.users.get(ada.user.id)
-    assert.equal(typeof row.deletedAt, 'string')
+    assert.equal(typeof defined(row).deletedAt, 'string')
     const second = await auth.users.softDelete(ada.user.id)
     assert.deepEqual(second, { ok: true })
   } finally {
@@ -528,7 +531,7 @@ test('lifecycle routes report feature disabled when the feature is off', async (
   const handler = createAuthvoraHandler({ authvora: auth })
   try {
     const ada = await auth.users.signup(signupInput('ada@example.com'))
-    const rotate = await rejected(auth.apiKeys.rotate(ada.accessToken, ada.tenantId))
+    const rotate = await rejected(auth.apiKeys.rotate(ada.accessToken, present(ada.tenantId)))
     assert.equal(rotate.code, 'FEATURE_DISABLED')
     const verify = await rejected(auth.apiKeys.verify(`avk_${'ab'.repeat(32)}`))
     assert.equal(verify.code, 'FEATURE_DISABLED')

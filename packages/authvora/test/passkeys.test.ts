@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, AuthvoraError, type AuthvoraConfigInput, type AuthvoraEvent } from 'authvora/server'
 import { createFakeWebAuthn, totpCode } from 'authvora/testing'
+import { defined, issuedSession, present, rejected } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -22,13 +23,13 @@ function clock(start = Date.parse('2026-06-01T12:00:00.000Z')) {
   let current = start
   return {
     now: () => new Date(current),
-    advance(ms) {
+    advance(ms: number) {
       current += ms
     },
   }
 }
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['passkeys'],
@@ -46,23 +47,15 @@ function open(overrides = {}) {
     oauth: {},
     webauthn: { rpId: RP_ID, origin: ORIGIN },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function claimsOf(token) {
+function claimsOf(token: string) {
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
-function jsonRequest(pathname, body, { method = 'POST', token, headers = {} } = {}) {
+function jsonRequest(pathname: string, body: unknown, { method = 'POST', token, headers = {} }: { method?: string; token?: string; headers?: Record<string, string> } = {}) {
   return new Request(`http://127.0.0.1${pathname}`, {
     method,
     headers: {
@@ -75,7 +68,7 @@ function jsonRequest(pathname, body, { method = 'POST', token, headers = {} } = 
 }
 
 test('passkey registration and authentication issue a session and reject the wrong origin or RP', async () => {
-  const events = []
+  const events: AuthvoraEvent[] = []
   const fake = createFakeWebAuthn({ origin: ORIGIN })
   const auth = open({
     hooks: {
@@ -112,10 +105,10 @@ test('passkey registration and authentication issue a session and reject the wro
 
     const authBegin = await handler(jsonRequest('/v1/passkeys/authenticate/begin', {}))
     const requestOptions = await authBegin.json()
-    const wrongRp = await handler(jsonRequest('/v1/passkeys/authenticate/finish', fake.authenticate(requestOptions, { rpId: 'evil.test', credentialId: credential.id })))
+    const wrongRp = await handler(jsonRequest('/v1/passkeys/authenticate/finish', fake.authenticate(requestOptions, { rpId: 'evil.test', credentialId: present(credential.id) })))
     assert.equal(wrongRp.status, 400)
     assert.equal((await wrongRp.json()).code, 'WEBAUTHN_INVALID')
-    const assertion = fake.authenticate(requestOptions, { credentialId: credential.id })
+    const assertion = fake.authenticate(requestOptions, { credentialId: present(credential.id) })
     const signedIn = await handler(jsonRequest('/v1/passkeys/authenticate/finish', assertion))
     assert.equal(signedIn.status, 200)
     const next = await signedIn.json()
@@ -148,24 +141,24 @@ test('sign count must move forward and a passkey does not skip TOTP', async () =
   try {
     const options = await auth.passkeys.registerBegin(undefined, { email: 'ada@example.com', acceptedTermsAndPrivacy: true })
     const registered = await auth.passkeys.registerFinish(undefined, fake.register(options))
-    const firstOptions = await auth.passkeys.authenticateBegin()
-    const first = await auth.passkeys.authenticateFinish(undefined, fake.authenticate(firstOptions, { signCount: 1 }))
-    assert.equal(first.user.id, registered.session.user.id)
-    const staleOptions = await auth.passkeys.authenticateBegin()
+    const firstOptions = await auth.passkeys.authenticateBegin(undefined)
+    const first = issuedSession(await auth.passkeys.authenticateFinish(undefined, fake.authenticate(firstOptions, { signCount: 1 })))
+    assert.equal(first.user.id, defined(registered.session).user.id)
+    const staleOptions = await auth.passkeys.authenticateBegin(undefined)
     const backwards = await rejected(auth.passkeys.authenticateFinish(undefined, fake.authenticate(staleOptions, { signCount: 1 })))
     assert.equal(backwards.code, 'WEBAUTHN_INVALID')
-    const forward = await auth.passkeys.authenticateFinish(undefined, fake.authenticate(staleOptions, { signCount: 2 }))
-    assert.equal(forward.user.id, registered.session.user.id)
+    const forward = issuedSession(await auth.passkeys.authenticateFinish(undefined, fake.authenticate(staleOptions, { signCount: 2 })))
+    assert.equal(forward.user.id, defined(registered.session).user.id)
 
     const started = await auth.totp.enrollBegin({ accessToken: forward.accessToken })
     await auth.totp.enrollConfirm({ accessToken: forward.accessToken, code: totpCode(started.secret, time.now()) })
-    const gated = await auth.passkeys.authenticateBegin()
+    const gated = await auth.passkeys.authenticateBegin(undefined)
     const challenged = await rejected(auth.passkeys.authenticateFinish(undefined, fake.authenticate(gated, { signCount: 3 })))
     assert.equal(challenged.code, 'MFA_REQUIRED')
     assert.equal(challenged.details.totpRequired, true)
     assert.equal(challenged.details.enrollmentRequired, false)
     assert.equal(typeof challenged.details.mfaToken, 'string')
-    const session = await auth.totp.verify({ mfaToken: challenged.details.mfaToken, code: totpCode(started.secret, time.now()) })
+    const session = await auth.totp.verify({ mfaToken: present(challenged.details.mfaToken), code: totpCode(started.secret, time.now()) })
     assert.deepEqual(claimsOf(session.accessToken).amr, ['passkey', 'totp'])
   } finally {
     await auth.close()
@@ -178,9 +171,9 @@ test('the last passkey stays, a linked passkey can be removed, and step-up does 
   try {
     const only = await auth.passkeys.registerBegin(undefined, { email: 'only@example.com', acceptedTermsAndPrivacy: true })
     const registered = await auth.passkeys.registerFinish(undefined, fake.register(only))
-    const blocked = await rejected(auth.passkeys.remove(registered.session.accessToken, registered.passkey.id))
+    const blocked = await rejected(auth.passkeys.remove(defined(registered.session).accessToken, registered.passkey.id))
     assert.equal(blocked.code, 'CANNOT_UNLINK_LAST_FACTOR')
-    const still = await auth.passkeys.list(registered.session.accessToken)
+    const still = await auth.passkeys.list(defined(registered.session).accessToken)
     assert.equal(still.passkeys.length, 1)
 
     const password = await auth.users.signup({
@@ -197,16 +190,20 @@ test('the last passkey stays, a linked passkey can be removed, and step-up does 
     assert.deepEqual(step, { ok: true })
     const removed = await auth.passkeys.remove(password.accessToken, linked.passkey.id)
     assert.deepEqual(removed, { ok: true })
-    const gone = await rejected(auth.passkeys.authenticateFinish(undefined, fake.authenticate(await auth.passkeys.authenticateBegin(), { credentialId: linked.passkey.credentialId })))
+    const gone = await rejected(auth.passkeys.authenticateFinish(undefined, fake.authenticate(await auth.passkeys.authenticateBegin(undefined), { credentialId: linked.passkey.credentialId })))
     assert.equal(gone.code, 'WEBAUTHN_INVALID')
 
     const hidden = await auth.passkeys.authenticateBegin(undefined, { email: 'missing@example.com' })
-    assert.equal(hidden.allowCredentials.length, 1)
-    assert.notEqual(hidden.allowCredentials[0].id, registered.passkey.credentialId)
+    const allowCredentials = hidden.allowCredentials
+    assert.ok(Array.isArray(allowCredentials))
+    assert.equal(allowCredentials.length, 1)
+    const hiddenCredential = allowCredentials[0]
+    assert.ok(hiddenCredential && typeof hiddenCredential === 'object' && 'id' in hiddenCredential)
+    assert.notEqual(hiddenCredential.id, registered.passkey.credentialId)
     const oracle = await rejected(auth.passkeys.authenticateFinish(undefined, fake.authenticate(hidden, { credentialId: registered.passkey.credentialId })))
     assert.equal(oracle.code, 'WEBAUTHN_INVALID')
     const hinted = await auth.passkeys.authenticateBegin(undefined, { email: 'only@example.com' })
-    const hintedSession = await auth.passkeys.authenticateFinish(undefined, fake.authenticate(hinted))
+    const hintedSession = issuedSession(await auth.passkeys.authenticateFinish(undefined, fake.authenticate(hinted)))
     assert.equal(hintedSession.user.email, 'only@example.com')
   } finally {
     await auth.close()
@@ -227,13 +224,13 @@ test('passkeys stay disabled without a relying party and a mismatched production
         oauth: {},
         webauthn: { rpId: 'evil.test', origin: ORIGIN },
       }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 
   const missing = open({ webauthn: {}, loginMethods: ['password', 'passkey'] })
   try {
     assert.equal(missing.loginMethods.get().methods.includes('passkey'), false)
-    const error = await rejected(missing.passkeys.authenticateBegin())
+    const error = await rejected(missing.passkeys.authenticateBegin(undefined))
     assert.equal(error.code, 'LOGIN_METHOD_DISABLED')
     const report = await missing.doctor()
     assert.equal(report.ok, false)

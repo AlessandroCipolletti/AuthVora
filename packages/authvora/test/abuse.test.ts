@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, AuthvoraError, type Authvora, type AuthvoraConfigInput, type SignupInput, type RequestContext, type CaptchaVerifyInput } from 'authvora/server'
 import { createFakeMailer, totpCode } from 'authvora/testing'
+import { defined, present, rejected, requireRecord, type AuthHandler } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (key === 'AUTHVORA_AUTH_MODE' || key.startsWith('AUTHVORA_LOGIN_ABUSE_') || key.startsWith('AUTHVORA_MCP_')) delete process.env[key]
@@ -19,13 +20,13 @@ function clock(start = Date.parse('2026-06-01T12:00:00.000Z')) {
   let current = start
   return {
     now: () => new Date(current),
-    advance(ms) {
+    advance(ms: number) {
       current += ms
     },
   }
 }
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['login-abuse-protection'],
@@ -43,14 +44,14 @@ function open(overrides = {}) {
     webauthn: {},
     loginAbuse: { maxFailures: 3, windowMinutes: 15 },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function signupInput(email = 'ada@example.com') {
+function signupInput(email = 'ada@example.com'): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true }
 }
 
-function post(handler, pathname, body, headers = {}) {
+function post(handler: AuthHandler, pathname: string, body: unknown, headers: Record<string, string> = {}) {
   return handler(
     new Request(`http://127.0.0.1${pathname}`, {
       method: 'POST',
@@ -60,7 +61,7 @@ function post(handler, pathname, body, headers = {}) {
   )
 }
 
-function wrongCode(secret, now) {
+function wrongCode(secret: string, now: Date) {
   const banned = new Set([-1, 0, 1].map((step) => totpCode(secret, now, step)))
   for (let value = 0; value < 1_000_000; value += 1) {
     const candidate = String(value).padStart(6, '0')
@@ -69,16 +70,8 @@ function wrongCode(secret, now) {
   return '000000'
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
-async function failLogin(auth, email, context) {
+async function failLogin(auth: Authvora, email: string, context?: RequestContext) {
   return rejected(auth.users.login({ email, password: 'wrong-password' }, context))
 }
 
@@ -101,7 +94,7 @@ test('migration creates authvora_auth_attempts and a missing baseline blocks log
     await pending.close()
   }
 
-  assert.throws(() => open({ loginAbuse: { maxFailures: 0, windowMinutes: 15 } }), (error) => error.code === 'INVALID_CONFIG')
+  assert.throws(() => open({ loginAbuse: { maxFailures: 0, windowMinutes: 15 } }), (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG')
 })
 
 test('login locks on the threshold, hides unknown emails, and recovers after the window', async () => {
@@ -212,7 +205,7 @@ test('a client IP lock blocks a different email from that address', async () => 
     assert.equal(plain.status, 200)
     const plainBody = await plain.json()
     const plainRows = await auth.sessions.listForUser(plainBody.user.id)
-    assert.equal(plainRows.find((row) => row.id === plainBody.sessionId).ip, null)
+    assert.equal(defined(plainRows.find((row) => row.id === plainBody.sessionId)).ip, null)
   } finally {
     await auth.close()
   }
@@ -250,16 +243,16 @@ test('the feature off does not lock, and doctor warns outside test mode', async 
   try {
     const doctor = await enabled.doctor()
     assert.equal(doctor.warnings.includes('LOGIN_ABUSE_DISABLED'), false)
-    assert.equal(doctor.config.loginAbuseMaxFailures, 3)
-    assert.equal(doctor.config.loginAbuseWindowMinutes, 15)
-    assert.equal(doctor.config.hasCaptchaVerify, false)
+    assert.equal(requireRecord(doctor.config).loginAbuseMaxFailures, 3)
+    assert.equal(requireRecord(doctor.config).loginAbuseWindowMinutes, 15)
+    assert.equal(requireRecord(doctor.config).hasCaptchaVerify, false)
   } finally {
     await enabled.close()
   }
 })
 
 test('captchaVerify runs before signup, login, and email OTP request', async () => {
-  const calls = []
+  const calls: CaptchaVerifyInput[] = []
   const auth = open({
     hooks: {
       captchaVerify: (input) => {
@@ -271,12 +264,12 @@ test('captchaVerify runs before signup, login, and email OTP request', async () 
   try {
     const denied = await rejected(auth.users.signup(signupInput(), { captchaToken: 'no' }))
     assert.equal(denied.code, 'INVALID_INPUT')
-    assert.equal(await auth.users.get(denied.userId ?? ''), null)
+    assert.equal(await auth.users.get(''), null)
     assert.equal(calls[0].action, 'signup')
     assert.equal(calls[0].token, 'no')
     const created = await auth.users.signup(signupInput(), { captchaToken: 'ok', ip: '198.51.100.4' })
     assert.equal(created.user.email, 'ada@example.com')
-    assert.equal(calls.at(-1).ip, '198.51.100.4')
+    assert.equal(defined(calls.at(-1)).ip, '198.51.100.4')
 
     const loginDenied = await rejected(auth.users.login({ email: 'ada@example.com', password: PASSWORD }, { captchaToken: 'no' }))
     assert.equal(loginDenied.code, 'INVALID_INPUT')
@@ -378,13 +371,13 @@ test('TOTP verify counts toward the otp lock', async () => {
     const challenged = await rejected(auth.users.login({ email: 'ada@example.com', password: PASSWORD }))
     assert.equal(challenged.code, 'MFA_REQUIRED')
     const bad = wrongCode(started.secret, time.now())
-    const first = await rejected(auth.totp.verify({ mfaToken: challenged.details.mfaToken, code: bad }))
+    const first = await rejected(auth.totp.verify({ mfaToken: present(challenged.details.mfaToken), code: bad }))
     assert.equal(first.code, 'TOTP_INVALID')
-    const second = await rejected(auth.totp.verify({ mfaToken: challenged.details.mfaToken, code: bad }))
+    const second = await rejected(auth.totp.verify({ mfaToken: present(challenged.details.mfaToken), code: bad }))
     assert.equal(second.code, 'RATE_LIMITED')
-    const right = await rejected(auth.totp.verify({ mfaToken: challenged.details.mfaToken, code: totpCode(started.secret, time.now()) }))
+    const right = await rejected(auth.totp.verify({ mfaToken: present(challenged.details.mfaToken), code: totpCode(started.secret, time.now()) }))
     assert.equal(right.code, 'RATE_LIMITED')
-    assert.equal(right.accessToken, undefined)
+    assert.equal('accessToken' in right, false)
   } finally {
     await auth.close()
   }

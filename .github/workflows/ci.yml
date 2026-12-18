@@ -26,3 +26,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: pnpm run verify
+      - name: bench
+        run: bash -o pipefail -c 'pnpm bench | tee bench-log.txt'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: authvora-bench
+          path: bench-log.txt

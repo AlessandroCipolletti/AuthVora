@@ -6,8 +6,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, type AuthvoraConfigInput, type AuthvoraEvent, type SignupInput } from 'authvora/server'
 import { totpCode } from 'authvora/testing'
+import { rejected, present, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -18,7 +19,7 @@ const STRONG = 'production-jwt-secret-with-entropy-01'
 const PEPPER = 'totp-pepper-totp-pepper-totp-pepper-01'
 const PASSWORD = 'Password1'
 
-function sha256(value) {
+function sha256(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
 
@@ -26,13 +27,13 @@ function clock(start = Date.parse('2026-06-01T12:00:00.000Z')) {
   let current = start
   return {
     now: () => new Date(current),
-    advance(ms) {
+    advance(ms: number) {
       current += ms
     },
   }
 }
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['totp'],
@@ -51,18 +52,18 @@ function open(overrides = {}) {
     oauth: {},
     webauthn: {},
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function signupInput(email = 'ada@example.com') {
+function signupInput(email = 'ada@example.com'): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true }
 }
 
-function claimsOf(token) {
+function claimsOf(token: string) {
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 }
 
-function wrongCode(secret, now) {
+function wrongCode(secret: string, now: Date) {
   const banned = new Set([-1, 0, 1].map((step) => totpCode(secret, now, step)))
   for (let value = 0; value < 1_000_000; value += 1) {
     const candidate = String(value).padStart(6, '0')
@@ -71,19 +72,11 @@ function wrongCode(secret, now) {
   return '000000'
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
 test('enrollment stores ciphertext and hashed recovery codes, then login requires TOTP', async () => {
   const time = clock()
-  const logs = []
-  const events = []
+  const logs: string[] = []
+  const events: AuthvoraEvent[] = []
   const original = console.log
   console.log = (...args) => {
     logs.push(args.map((item) => String(item)).join(' '))
@@ -100,7 +93,7 @@ test('enrollment stores ciphertext and hashed recovery codes, then login require
     },
   })
   let secret = ''
-  let recoveryCodes = []
+  let recoveryCodes: string[] = []
   try {
     const created = await auth.users.signup(signupInput('grace@example.com'))
     const replaced = await auth.totp.enrollBegin({ accessToken: created.accessToken })
@@ -192,8 +185,8 @@ test('enrollment stores ciphertext and hashed recovery codes, then login require
     const db = new DatabaseSync(databaseUrl.slice('sqlite:'.length))
     try {
       const row = db.prepare('SELECT secret_ciphertext FROM authvora_totp_secrets WHERE status = ?').get('active')
-      assert.equal(typeof row.secret_ciphertext, 'string')
-      assert.equal(row.secret_ciphertext.includes(secret), false)
+      assert.equal(typeof defined(row).secret_ciphertext, 'string')
+      assert.equal(present(defined(row).secret_ciphertext).includes(secret), false)
       const hashes = db.prepare('SELECT code_hash, used_at FROM authvora_totp_recovery_codes').all()
       assert.equal(hashes.length, 8)
       const normalized = recoveryCodes[0].replace(/-/g, '')
@@ -243,34 +236,34 @@ test('required TOTP cannot be skipped, recovery codes are single use, and disabl
     const started = await auth.totp.enrollBegin({ mfaToken: pending.mfaToken })
     const confirmed = await auth.totp.enrollConfirm({ mfaToken: pending.mfaToken, code: totpCode(started.secret, time.now(), -1) })
     assert.equal(confirmed.recoveryCodes.length, 8)
-    assert.equal(typeof confirmed.session.accessToken, 'string')
-    assert.deepEqual(claimsOf(confirmed.session.accessToken).amr, ['password', 'totp'])
-    await auth.sessions.logout(confirmed.session.accessToken)
+    assert.equal(typeof defined(confirmed.session).accessToken, 'string')
+    assert.deepEqual(claimsOf(defined(confirmed.session).accessToken).amr, ['password', 'totp'])
+    await auth.sessions.logout(defined(confirmed.session).accessToken)
 
     const login = await rejected(auth.users.login({ email: 'ada@example.com', password: PASSWORD }))
     assert.equal(login.code, 'MFA_REQUIRED')
-    const recovered = await auth.totp.verify({ mfaToken: login.details.mfaToken, recoveryCode: confirmed.recoveryCodes[0].toLowerCase() })
+    const recovered = await auth.totp.verify({ mfaToken: present(login.details.mfaToken), recoveryCode: confirmed.recoveryCodes[0].toLowerCase() })
     assert.equal(recovered.user.email, 'ada@example.com')
     const again = await rejected(auth.users.login({ email: 'ada@example.com', password: PASSWORD }))
-    const reused = await rejected(auth.totp.verify({ mfaToken: again.details.mfaToken, recoveryCode: confirmed.recoveryCodes[0] }))
+    const reused = await rejected(auth.totp.verify({ mfaToken: present(again.details.mfaToken), recoveryCode: confirmed.recoveryCodes[0] }))
     assert.equal(reused.code, 'TOTP_INVALID')
     const lockLogin = await rejected(auth.users.login({ email: 'ada@example.com', password: PASSWORD }))
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const failed = await rejected(auth.totp.verify({ mfaToken: lockLogin.details.mfaToken, code: wrongCode(started.secret, time.now()) }))
+      const failed = await rejected(auth.totp.verify({ mfaToken: present(lockLogin.details.mfaToken), code: wrongCode(started.secret, time.now()) }))
       assert.equal(failed.code, 'TOTP_INVALID')
     }
-    const locked = await rejected(auth.totp.verify({ mfaToken: lockLogin.details.mfaToken, code: totpCode(started.secret, time.now()) }))
+    const locked = await rejected(auth.totp.verify({ mfaToken: present(lockLogin.details.mfaToken), code: totpCode(started.secret, time.now()) }))
     assert.equal(locked.code, 'TOTP_INVALID')
 
     const fresh = await rejected(auth.users.login({ email: 'ada@example.com', password: PASSWORD }))
-    const session = await auth.totp.verify({ mfaToken: fresh.details.mfaToken, code: totpCode(started.secret, time.now()) })
+    const session = await auth.totp.verify({ mfaToken: present(fresh.details.mfaToken), code: totpCode(started.secret, time.now()) })
     const nextCodes = await auth.totp.regenerate({ accessToken: session.accessToken, code: totpCode(started.secret, time.now()) })
     assert.equal(nextCodes.recoveryCodes.length, 8)
     await auth.sessions.logout(session.accessToken)
     const afterRegen = await rejected(auth.users.login({ email: 'ada@example.com', password: PASSWORD }))
-    const oldCode = await rejected(auth.totp.verify({ mfaToken: afterRegen.details.mfaToken, recoveryCode: confirmed.recoveryCodes[1] }))
+    const oldCode = await rejected(auth.totp.verify({ mfaToken: present(afterRegen.details.mfaToken), recoveryCode: confirmed.recoveryCodes[1] }))
     assert.equal(oldCode.code, 'TOTP_INVALID')
-    const sessionAfter = await auth.totp.verify({ mfaToken: afterRegen.details.mfaToken, recoveryCode: nextCodes.recoveryCodes[0] })
+    const sessionAfter = await auth.totp.verify({ mfaToken: present(afterRegen.details.mfaToken), recoveryCode: nextCodes.recoveryCodes[0] })
     await auth.totp.disable({ accessToken: sessionAfter.accessToken, password: PASSWORD })
     const revoked = await rejected(auth.sessions.refresh(sessionAfter.refreshToken))
     assert.equal(revoked.code, 'SESSION_REVOKED')

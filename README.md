@@ -616,9 +616,10 @@ Stop when the request needs a hosted AuthVora cloud, billing, a file pipeline, l
 ```bash
 pnpm install
 pnpm run ci
+pnpm bench
 node packages/authvora/bin/authvora.js --help
 ```
 
-`pnpm run ci` typechecks, lints, checks branding, and runs `pnpm manifest:check`. Husky pre-commit runs that script. `pnpm run verify` adds the package tests, release-script tests, and recipes. Public imports are `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, and `authvora/mcp`. Contributor rules are in [AGENTS.md](AGENTS.md). Publishing is a maintainer action ([docs/releasing.md](docs/releasing.md)).
+`pnpm run ci` typechecks, lints, checks branding, and runs `pnpm manifest:check`. Husky pre-commit runs that script. `pnpm run verify` adds the package tests, release-script tests, and recipes. `pnpm bench` times signup, login, refresh, and session checks at bcrypt cost 12. The numbers are in [docs/performance.md](docs/performance.md). Public imports are `authvora/server`, `authvora/http`, `authvora/types`, `authvora/testing`, `authvora/manifest`, and `authvora/mcp`. Contributor rules are in [AGENTS.md](AGENTS.md). Publishing is a maintainer action ([docs/releasing.md](docs/releasing.md)).
 
 License: MIT.

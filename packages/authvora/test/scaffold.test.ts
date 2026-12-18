@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url'
 import { createAuthvoraHandler } from 'authvora/http'
 import { readManifest } from 'authvora/manifest'
 import { createPkce, mcpAuthorizeUrl } from 'authvora/mcp'
-import { NOT_IMPLEMENTED, createAuthvora } from 'authvora/server'
+import { AuthvoraError, NOT_IMPLEMENTED, createAuthvora, type AuthvoraConfigInput } from 'authvora/server'
 import { createTestContext } from 'authvora/testing'
 import { AUTHVORA_TYPES_VERSION, toPayvoraAuthenticate } from 'authvora/types'
+import { requireRecord } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -41,15 +42,15 @@ test('public exports resolve', () => {
 
 test('createAuthvora requires a database URL', () => {
   assert.throws(
-    () => createAuthvora(),
-    (error) => error instanceof Error && 'code' in error && error.code === 'INVALID_CONFIG',
+    () => createAuthvora(undefined as unknown as AuthvoraConfigInput),
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 })
 
 test('handler requires an AuthVora instance', () => {
   assert.throws(
     () => createAuthvoraHandler(),
-    (error) => error instanceof Error && 'code' in error && error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 })
 
@@ -66,9 +67,9 @@ test('manifest and the in-memory test context', async () => {
     })
     assert.equal(session.user.email, 'ada@example.com')
     const doctor = await context.authvora.doctor()
-    assert.equal(doctor.config.mode, 'test')
-    assert.equal(doctor.config.autoMigrate, true)
-    assert.equal(doctor.config.databaseUrl, 'sqlite::memory:')
+    assert.equal(requireRecord(doctor.config).mode, 'test')
+    assert.equal(requireRecord(doctor.config).autoMigrate, true)
+    assert.equal(requireRecord(doctor.config).databaseUrl, 'sqlite::memory:')
     assert.equal(typeof context.mailer.sendMail, 'function')
     assert.equal(context.mailer.messages.length, 0)
     assert.equal(typeof context.oauth.identify, 'function')

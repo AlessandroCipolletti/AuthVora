@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { AuthvoraError, createAuthvora, httpStatusForCode } from 'authvora/server'
+import { AuthvoraError, createAuthvora, httpStatusForCode, type AuthvoraConfigInput } from 'authvora/server'
 import { isIgnorableDdlError, openDriver } from '../dist/storage/driver.js'
+import { requireRecord, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -23,7 +24,7 @@ const coreTables = [
   'authvora_audit_logs',
 ]
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: [],
@@ -33,10 +34,10 @@ function open(overrides = {}) {
     secondFactors: [],
     oauth: {},
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function cliEnv(databaseUrl) {
+function cliEnv(databaseUrl: string): NodeJS.ProcessEnv {
   const env = { ...process.env }
   delete env.AUTHVORA_SQLITE
   env.AUTHVORA_DATABASE_URL = databaseUrl
@@ -51,7 +52,7 @@ function cliEnv(databaseUrl) {
   return env
 }
 
-function runCli(args, env) {
+function runCli(args: string[], env: NodeJS.ProcessEnv) {
   return spawnSync(process.execPath, ['bin/authvora.js', ...args], {
     cwd: packageRoot,
     encoding: 'utf8',
@@ -65,7 +66,7 @@ test('registry lists features and keeps core always on', async () => {
     const catalog = auth.features.list()
     assert.equal(catalog.core.alwaysOn, true)
     assert.deepEqual(catalog.core.tables, coreTables)
-    assert.equal(catalog.features.some((feature) => feature.id === 'core'), false)
+    assert.equal(catalog.features.some((feature) => (feature.id as string) === 'core'), false)
     assert.equal(catalog.features.some((feature) => feature.id === 'tenancy'), true)
     assert.equal(catalog.features.some((feature) => feature.id === 'webhooks'), true)
     assert.ok(catalog.unsupported.includes('oauth-discord'))
@@ -83,7 +84,7 @@ test('sqlite memory migrate is idempotent and skips optional tables', async () =
   try {
     const before = await auth.doctor()
     assert.equal(before.ok, false)
-    assert.equal(before.config.autoMigrate, false)
+    assert.equal(requireRecord(before.config).autoMigrate, false)
     assert.ok(before.missingTables.includes('authvora_users'))
 
     const first = await auth.migrate()
@@ -92,9 +93,9 @@ test('sqlite memory migrate is idempotent and skips optional tables', async () =
     assert.deepEqual(first.changed, ['core', 'oauth-google'])
     const oauth = first.features.find((feature) => feature.feature === 'oauth-google')
     const core = first.features.find((feature) => feature.feature === 'core')
-    assert.equal(core.version, 1)
-    assert.equal(oauth.version, 1)
-    assert.equal(oauth.applied, true)
+    assert.equal(defined(core).version, 1)
+    assert.equal(defined(oauth).version, 1)
+    assert.equal(defined(oauth).applied, true)
 
     const second = await auth.migrate()
     assert.equal(second.migrated, true)
@@ -138,7 +139,7 @@ test('autoMigrate true applies core before doctor', async () => {
   try {
     const doctor = await auth.doctor()
     assert.equal(doctor.ok, true)
-    assert.equal(doctor.config.autoMigrate, true)
+    assert.equal(requireRecord(doctor.config).autoMigrate, true)
     assert.deepEqual(doctor.missingTables, [])
   } finally {
     await auth.close()
@@ -158,19 +159,19 @@ test('node:sqlite is a doctor warning', async () => {
 })
 
 test('feature selection and login methods fail closed', () => {
-  const base = {
+  const base: AuthvoraConfigInput = {
     storage: { databaseUrl: 'sqlite::memory:' },
     featureEnv: null,
     mode: 'test',
     loginMethods: ['password'],
     secondFactors: [],
   }
-  assert.throws(() => createAuthvora({ ...base, features: ['nope'] }), (error) => error.code === 'UNKNOWN_FEATURE')
-  assert.throws(() => createAuthvora({ ...base, features: ['oauth-discord'] }), (error) => error.code === 'UNSUPPORTED_FEATURE')
-  assert.throws(() => createAuthvora({ ...base, features: ['tenant-api-keys'] }), (error) => error.code === 'FEATURE_DEPENDENCY_MISSING')
+  assert.throws(() => createAuthvora({ ...base, features: ['nope'] }), (error: unknown) => error instanceof AuthvoraError && error.code === 'UNKNOWN_FEATURE')
+  assert.throws(() => createAuthvora({ ...base, features: ['oauth-discord'] }), (error: unknown) => error instanceof AuthvoraError && error.code === 'UNSUPPORTED_FEATURE')
+  assert.throws(() => createAuthvora({ ...base, features: ['tenant-api-keys'] }), (error: unknown) => error instanceof AuthvoraError && error.code === 'FEATURE_DEPENDENCY_MISSING')
   assert.throws(
     () => createAuthvora({ ...base, features: [], loginMethods: ['google'] }),
-    (error) => error.code === 'LOGIN_METHOD_FEATURE_DISABLED',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'LOGIN_METHOD_FEATURE_DISABLED',
   )
 })
 
@@ -187,22 +188,22 @@ test('mysql ddl ignore stays on existing tables and indexes', () => {
 })
 
 test('a missing postgres or mysql package is STORAGE_DRIVER_MISSING', async () => {
-  const missing = async (name) => {
-    const error = new Error(`Cannot find package '${name}'`)
+  const missing = async (name: string) => {
+    const error = new Error(`Cannot find package '${name}'`) as Error & { code?: string }
     error.code = 'ERR_MODULE_NOT_FOUND'
     throw error
   }
   await assert.rejects(
     () => openDriver('postgres://127.0.0.1:1/authvora', { load: missing }),
-    (error) => error.code === 'STORAGE_DRIVER_MISSING' && error.httpStatus === 500 && error.message.includes('pg'),
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'STORAGE_DRIVER_MISSING' && error.httpStatus === 500 && error.message.includes('pg'),
   )
   await assert.rejects(
     () => openDriver('mysql://127.0.0.1:1/authvora', { load: async () => ({}) }),
-    (error) => error.code === 'STORAGE_DRIVER_MISSING' && error.httpStatus === 500 && error.message.includes('mysql2'),
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'STORAGE_DRIVER_MISSING' && error.httpStatus === 500 && error.message.includes('mysql2'),
   )
   await assert.rejects(
     () => openDriver('postgres://127.0.0.1:1/authvora', { load: async () => ({ Pool: 'nope' }) }),
-    (error) => error.code === 'STORAGE_DRIVER_MISSING' && error.message.includes('"pg"'),
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'STORAGE_DRIVER_MISSING' && error.message.includes('"pg"'),
   )
   const fallback = await openDriver('sqlite::memory:', { load: missing })
   try {
@@ -224,12 +225,12 @@ test('unsupported database URLs and missing driver status', () => {
     secondFactors: [],
   }
   assert.throws(
-    () => createAuthvora({ ...base, storage: { databaseUrl: 'mongodb://127.0.0.1/auth' } }),
-    (error) => error.code === 'UNSUPPORTED_DATABASE' && error.httpStatus === 400,
+    () => createAuthvora({ ...base, storage: { databaseUrl: 'mongodb://127.0.0.1/auth' } } as AuthvoraConfigInput),
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'UNSUPPORTED_DATABASE' && error.httpStatus === 400,
   )
   assert.throws(
-    () => createAuthvora({ ...base, storage: { databaseUrl: 'sqlite:' } }),
-    (error) => error.code === 'UNSUPPORTED_DATABASE' && error.httpStatus === 400,
+    () => createAuthvora({ ...base, storage: { databaseUrl: 'sqlite:' } } as AuthvoraConfigInput),
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'UNSUPPORTED_DATABASE' && error.httpStatus === 400,
   )
 })
 

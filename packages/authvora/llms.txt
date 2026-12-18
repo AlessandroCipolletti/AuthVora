@@ -14,6 +14,7 @@ Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control 
 - [Host integration](docs/agents/host-integration.md) — mount core auth
 - [Init](docs/agents/init.md)
 - [Testing](docs/agents/testing.md)
+- [Performance](docs/performance.md) — single-process SDK timings; not a latency guarantee
 - [Email verification](docs/agents/email-verification.md) — grace, resend, lockout signal
 - [Password reset](docs/agents/password-reset.md) — generic request, single-use confirm, session revoke
 - [OAuth](docs/agents/oauth.md) — Google, Facebook, GitHub, and Apple; provider and subject

@@ -6,8 +6,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, AuthvoraError, type AuthvoraConfigInput, type AuthvoraEvent, type SignupInput } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
+import { rejected, type AuthHandler, present, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -22,15 +23,15 @@ function clock(start = '2026-04-01T00:00:00.000Z') {
   let now = Date.parse(start)
   return {
     now: () => new Date(now),
-    advance(ms) {
+    advance(ms: number) {
       now += ms
     },
   }
 }
 
-function openReset(overrides = {}) {
+function openReset(overrides: Partial<AuthvoraConfigInput> = {}) {
   const mailer = createFakeMailer()
-  const events = []
+  const events: AuthvoraEvent[] = []
   const auth = createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['password-reset'],
@@ -46,27 +47,21 @@ function openReset(overrides = {}) {
     oauth: {},
     hooks: {
       sendMail: (message) => mailer.sendMail(message),
-      onEvent: (event) => events.push(event),
+      onEvent: (event) => {
+        events.push(event)
+      },
     },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
   return { auth, mailer, events }
 }
 
-function signupInput(email = 'ada@example.com') {
+function signupInput(email = 'ada@example.com'): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true, firstName: 'Ada', preferredLanguage: 'it' }
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
-function post(handler, pathname, body, headers = {}) {
+function post(handler: AuthHandler, pathname: string, body: unknown, headers: Record<string, string> = {}) {
   return handler(
     new Request(`http://127.0.0.1${pathname}`, {
       method: 'POST',
@@ -98,21 +93,21 @@ test('password reset is generic, single use, and revokes every session', async (
     assert.equal(message.data.firstName, 'Ada')
     assert.equal(typeof message.data.token, 'string')
     assert.equal(typeof message.data.expiresAt, 'string')
-    assert.equal(JSON.stringify(events).includes(message.data.token), false)
+    assert.equal(JSON.stringify(events).includes(present(message.data.token)), false)
     assert.equal(events.some((event) => event.event === 'password.reset_requested' && event.userId === session.user.id), true)
 
     const weakToken = await rejected(auth.password.reset({ token: 'not-a-real-reset-token', password: 'short' }))
     assert.equal(weakToken.code, 'INVALID_RESET_TOKEN')
-    const weak = await rejected(auth.password.reset({ token: message.data.token, password: 'short' }))
+    const weak = await rejected(auth.password.reset({ token: present(message.data.token), password: 'short' }))
     assert.equal(weak.code, 'PASSWORD_TOO_WEAK')
     assert.equal(weak.httpStatus, 400)
 
-    const reset = await auth.password.reset({ token: message.data.token, password: NEXT })
+    const reset = await auth.password.reset({ token: present(message.data.token), password: NEXT })
     assert.deepEqual(reset, { ok: true })
     assert.equal(events.some((event) => event.event === 'password.changed'), true)
     const revoked = events.find((event) => event.event === 'session.revoked' && event.reason === 'password_reset')
     assert.ok(revoked)
-    const reused = await rejected(auth.password.reset({ token: message.data.token, password: 'Password3' }))
+    const reused = await rejected(auth.password.reset({ token: present(message.data.token), password: 'Password3' }))
     assert.equal(reused.code, 'INVALID_RESET_TOKEN')
     const oldSession = await rejected(auth.sessions.refresh(session.refreshToken))
     const otherSession = await rejected(auth.sessions.refresh(second.refreshToken))
@@ -128,7 +123,7 @@ test('password reset is generic, single use, and revokes every session', async (
     assert.equal(httpUnknown.status, 200)
     assert.equal(httpKnown.status, 200)
     assert.equal((await httpUnknown.json()).message, (await httpKnown.json()).message)
-    const httpToken = mailer.messages.at(-1).data.token
+    const httpToken = defined(mailer.messages.at(-1)).data.token
     const httpReset = await post(handler, '/v1/password/reset', { token: httpToken, password: PASSWORD })
     assert.equal(httpReset.status, 200)
     assert.deepEqual(await httpReset.json(), { ok: true })
@@ -147,7 +142,7 @@ test('expired reset links fail and a mail error does not reveal the account', as
     await auth.password.requestReset('expire-reset@example.com')
     const token = mailer.messages[0].data.token
     time.advance(61_000)
-    const expired = await rejected(auth.password.reset({ token, password: NEXT }))
+    const expired = await rejected(auth.password.reset({ token: present(token), password: NEXT }))
     assert.equal(expired.code, 'INVALID_RESET_TOKEN')
     assert.equal(expired.httpStatus, 400)
   } finally {
@@ -156,7 +151,7 @@ test('expired reset links fail and a mail error does not reveal the account', as
 
   const captured = createFakeMailer()
   let fail = true
-  const events = []
+  const events: string[] = []
   const flaky = createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['password-reset'],
@@ -167,7 +162,9 @@ test('expired reset links fail and a mail error does not reveal the account', as
     autoMigrate: true,
     bcryptCost: 4,
     hooks: {
-      onEvent: (event) => events.push(event.event),
+      onEvent: (event) => {
+        events.push(event.event)
+      },
       sendMail(message) {
         if (fail) throw new Error('smtp down')
         captured.sendMail(message)
@@ -186,7 +183,7 @@ test('expired reset links fail and a mail error does not reveal the account', as
     await flaky.password.requestReset('flaky@example.com')
     assert.equal(captured.messages.length, 1)
     assert.equal(events.filter((event) => event === 'password.reset_requested').length, 1)
-    await flaky.password.reset({ token: captured.messages[0].data.token, password: NEXT })
+    await flaky.password.reset({ token: present(captured.messages[0].data.token), password: NEXT })
     await flaky.users.login({ email: 'flaky@example.com', password: NEXT })
   } finally {
     await flaky.close()
@@ -216,8 +213,8 @@ test('reset tokens are hashed and the feature stays disabled until selected', as
     const db = new DatabaseSync(databaseUrl.slice('sqlite:'.length))
     try {
       const row = db.prepare('SELECT password_reset_token_hash FROM authvora_users').get()
-      assert.equal(row.password_reset_token_hash, createHash('sha256').update(token).digest('hex'))
-      assert.equal(JSON.stringify(row).includes(token), false)
+      assert.equal(defined(row).password_reset_token_hash, createHash('sha256').update(present(token)).digest('hex'))
+      assert.equal(JSON.stringify(row).includes(present(token)), false)
     } finally {
       db.close()
     }
@@ -238,7 +235,7 @@ test('reset tokens are hashed and the feature stays disabled until selected', as
         bcryptCost: 4,
         skipEmailVerification: true,
       }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 
   const plain = createAuthvora({

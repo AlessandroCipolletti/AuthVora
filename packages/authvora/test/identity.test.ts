@@ -5,8 +5,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, AuthvoraError, type AuthvoraConfigInput, type SignupInput } from 'authvora/server'
 import { createCookieJar } from 'authvora/testing'
+import { rejected, type AuthHandler, present, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -15,7 +16,7 @@ for (const key of Object.keys(process.env)) {
 const SECRET = 'test-secret-test-secret-test-secret'
 const PASSWORD = 'Password1'
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: [],
@@ -31,19 +32,19 @@ function open(overrides = {}) {
     signupMode: 'open',
     oauth: {},
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function signupInput(email = 'ada@example.com', extra = {}) {
+function signupInput(email = 'ada@example.com', extra: Partial<SignupInput> = {}): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true, firstName: 'Ada', ...extra }
 }
 
-function fileDatabase() {
+function fileDatabase(): { dir: string; databaseUrl: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'authvora-id-'))
   return { dir, databaseUrl: `sqlite:${path.join(dir, 'auth.sqlite')}` }
 }
 
-function withFile(databaseUrl, fn) {
+function withFile<T>(databaseUrl: string, fn: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(databaseUrl.slice('sqlite:'.length))
   try {
     return fn(db)
@@ -52,20 +53,12 @@ function withFile(databaseUrl, fn) {
   }
 }
 
-function claimsOf(token) {
+function claimsOf(token: string) {
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
-function post(handler, pathname, body, headers = {}, origin = 'http://127.0.0.1') {
+function post(handler: AuthHandler, pathname: string, body: unknown, headers: Record<string, string> = {}, origin = 'http://127.0.0.1') {
   const method = pathname === '/v1/me' ? 'PATCH' : 'POST'
   return handler(
     new Request(`${origin}${pathname}`, {
@@ -77,7 +70,7 @@ function post(handler, pathname, body, headers = {}, origin = 'http://127.0.0.1'
 }
 
 test('signup login verify refresh and logout', async () => {
-  const events = []
+  const events: string[] = []
   let created = 0
   let issued = 0
   const auth = open({
@@ -160,7 +153,7 @@ test('signup login verify refresh and logout', async () => {
     const profile = await auth.users.updateProfile(login.user.id, { lastName: 'Lovelace', preferredLanguage: 'en' })
     assert.equal(profile.lastName, 'Lovelace')
     assert.equal(profile.preferredLanguage, 'en')
-    assert.equal((await auth.users.get(login.user.id)).lastName, 'Lovelace')
+    assert.equal(defined((await auth.users.get(login.user.id))).lastName, 'Lovelace')
     assert.equal(events.includes('user.updated'), true)
   } finally {
     await auth.close()
@@ -180,7 +173,7 @@ test('login failures stay identical and weak or duplicate signup is rejected', a
 
     const weak = await rejected(auth.users.signup(signupInput('weak@example.com', { password: 'nope' })))
     assert.equal(weak.code, 'PASSWORD_TOO_WEAK')
-    assert.ok(weak.details.missing.includes('minLength'))
+    assert.ok(Array.isArray(weak.details.missing) && weak.details.missing.includes('minLength'))
     const duplicate = await rejected(auth.users.signup(signupInput('ADA@example.com')))
     assert.equal(duplicate.code, 'EMAIL_IN_USE')
     const terms = await rejected(auth.users.signup(signupInput('terms@example.com', { acceptedTermsAndPrivacy: false })))
@@ -195,8 +188,8 @@ test('disabled deleted and blacklisted accounts cannot sign in and stored tokens
   const auth = open({ storage: { databaseUrl } })
   try {
     const disabled = await auth.users.signup(signupInput('disabled@example.com'))
-    const deleted = await auth.users.signup(signupInput('deleted@example.com'))
-    const blocked = await auth.users.signup(signupInput('blocked@example.com'))
+    await auth.users.signup(signupInput('deleted@example.com'))
+    await auth.users.signup(signupInput('blocked@example.com'))
     const access = disabled.accessToken
     await auth.close()
 
@@ -208,8 +201,8 @@ test('disabled deleted and blacklisted accounts cannot sign in and stored tokens
       assert.equal(encoded.includes(disabled.refreshToken), false)
       assert.equal(encoded.includes(disabled.accessToken), false)
       assert.equal(encoded.includes(PASSWORD), false)
-      assert.match(sessions[0].refresh_token_hash, /^[a-f0-9]{64}$/)
-      assert.match(accesses[0].access_token_hash, /^[a-f0-9]{64}$/)
+      assert.match(present(sessions[0].refresh_token_hash), /^[a-f0-9]{64}$/)
+      assert.match(present(accesses[0].access_token_hash), /^[a-f0-9]{64}$/)
       db.prepare('UPDATE authvora_users SET disabled = 1 WHERE email = ?').run('disabled@example.com')
       db.prepare('UPDATE authvora_users SET deleted_at = ? WHERE email = ?').run('2026-01-01T00:00:00.000Z', 'deleted@example.com')
       db.prepare('UPDATE authvora_users SET blacklisted = 1 WHERE email = ?').run('blocked@example.com')
@@ -259,8 +252,8 @@ test('password change keeps limited history and revokes sessions', async () => {
     withFile(databaseUrl, (db) => {
       const active = db.prepare('SELECT COUNT(*) AS count FROM authvora_user_passwords WHERE active = 1').get()
       const inactive = db.prepare('SELECT COUNT(*) AS count FROM authvora_user_passwords WHERE active = 0').get()
-      assert.equal(Number(active.count), 1)
-      assert.equal(Number(inactive.count), 1)
+      assert.equal(Number(defined(active).count), 1)
+      assert.equal(Number(defined(inactive).count), 1)
     })
   } finally {
     await auth.close()
@@ -340,10 +333,10 @@ test('bcrypt rejects more than 72 bytes and does not treat a truncated prefix as
   try {
     const tooLong = await rejected(auth.users.signup(signupInput('bytes@example.com', { password: 'a'.repeat(80) })))
     assert.equal(tooLong.code, 'PASSWORD_TOO_WEAK')
-    assert.ok(tooLong.details.missing.includes('maxLength'))
+    assert.ok(Array.isArray(tooLong.details.missing) && tooLong.details.missing.includes('maxLength'))
     const wide = await rejected(auth.users.signup(signupInput('wide@example.com', { password: 'é'.repeat(40) })))
     assert.equal(wide.code, 'PASSWORD_TOO_WEAK')
-    assert.ok(wide.details.missing.includes('maxLength'))
+    assert.ok(Array.isArray(wide.details.missing) && wide.details.missing.includes('maxLength'))
     assert.equal('é'.repeat(40).length < 72, true)
 
     const session = await auth.users.signup(signupInput('boundary@example.com', { password: exact }))
@@ -376,7 +369,7 @@ test('default bcrypt cost is 12', async () => {
     await auth.close()
     withFile(databaseUrl, (db) => {
       const row = db.prepare('SELECT password_hash FROM authvora_user_passwords').get()
-      assert.match(row.password_hash, /^\$2[ab]\$12\$/)
+      assert.match(present(defined(row).password_hash), /^\$2[ab]\$12\$/)
     })
   } finally {
     await auth.close()
@@ -436,7 +429,7 @@ test('http bearer and cookie sessions', async () => {
     assert.match(accessAttrs, /HttpOnly/)
     assert.match(accessAttrs, /SameSite=Lax/)
     assert.equal(accessAttrs.includes('Secure'), false)
-    assert.match(refresh.split(';').slice(1).join(';'), /HttpOnly/)
+    assert.match(defined(refresh).split(';').slice(1).join(';'), /HttpOnly/)
     const body = await signup.json()
     assert.equal(body.accessToken, undefined)
     assert.equal(body.refreshToken, undefined)
@@ -453,7 +446,7 @@ test('http bearer and cookie sessions', async () => {
 
     const flagged = await post(secureCookies, '/v1/login', { email: 'cookie@example.com', password: PASSWORD }, { 'x-authvora-csrf': '1' })
     const secureLine = flagged.headers.getSetCookie().find((line) => line.startsWith('authvora_access='))
-    const secureAttrs = secureLine.split(';').slice(1).join(';')
+    const secureAttrs = defined(secureLine).split(';').slice(1).join(';')
     assert.match(secureAttrs, /HttpOnly/)
     assert.match(secureAttrs, /Secure/)
 
@@ -464,7 +457,7 @@ test('http bearer and cookie sessions', async () => {
       { 'x-authvora-csrf': '1' },
       'https://auth.example',
     )
-    assert.match(https.headers.getSetCookie().find((line) => line.startsWith('authvora_refresh=')).split(';').slice(1).join(';'), /Secure/)
+    assert.match(defined(https.headers.getSetCookie().find((line) => line.startsWith('authvora_refresh='))).split(';').slice(1).join(';'), /Secure/)
 
     const noneAuth = open({ authMode: 'cookie', cookies: { sameSite: 'None' } })
     const noneHandler = createAuthvoraHandler({ authvora: noneAuth })
@@ -472,7 +465,7 @@ test('http bearer and cookie sessions', async () => {
       const noneSignup = await post(noneHandler, '/v1/signup', signupInput('none@example.com'), { 'x-authvora-csrf': '1' })
       assert.equal(noneSignup.status, 201)
       const noneLine = noneSignup.headers.getSetCookie().find((line) => line.startsWith('authvora_access='))
-      const noneAttrs = noneLine.split(';').slice(1).join(';')
+      const noneAttrs = defined(noneLine).split(';').slice(1).join(';')
       assert.match(noneAttrs, /HttpOnly/)
       assert.match(noneAttrs, /Secure/)
       assert.match(noneAttrs, /SameSite=None/)
@@ -544,7 +537,7 @@ test('signup gates and pending migrations', async () => {
 
   assert.throws(
     () => open({ mode: 'production', bcryptCost: 4 }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 })
 
@@ -553,7 +546,7 @@ test('health is a public doctor subset and omits secrets', async () => {
   const pendingHandler = createAuthvoraHandler({ authvora: pending })
   try {
     const unhealthy = await pendingHandler(new Request('http://127.0.0.1/v1/health'))
-    const unhealthyBody = await unhealthy.json()
+    const unhealthyBody = (await unhealthy.json()) as { ok: boolean; checks: Array<{ code: string; ok?: boolean; detail?: string }> }
     assert.equal(unhealthy.status, 503)
     assert.equal(unhealthyBody.ok, false)
     assert.equal(unhealthyBody.checks.some((check) => check.code === 'MIGRATIONS_PENDING'), true)
@@ -569,7 +562,7 @@ test('health is a public doctor subset and omits secrets', async () => {
   const handler = createAuthvoraHandler({ authvora: auth })
   try {
     const healthy = await handler(new Request('http://127.0.0.1/v1/health'))
-    const body = await healthy.json()
+    const body = (await healthy.json()) as { ok: boolean; checks: Array<{ code: string; ok?: boolean; detail?: string }> }
     assert.equal(healthy.status, 200)
     assert.equal(body.ok, true)
     assert.equal(body.checks.some((check) => check.code === 'DATABASE_REACHABLE' && check.ok === true), true)

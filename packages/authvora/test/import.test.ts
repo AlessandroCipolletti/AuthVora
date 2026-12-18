@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createAuthvora } from 'authvora/server'
+import { defined } from './support.ts'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const fixtures = path.join(packageRoot, 'test/fixtures/import')
@@ -17,7 +18,7 @@ const NDJSON_USER = '66666666-6666-4666-8666-666666666666'
 const TENANT = '33333333-3333-4333-8333-333333333333'
 const ACTIVE_HASH = '$2b$04$2ZacoLntiaz6XC7QvMBFxOqQuB7pYMIog4dWdhWWwCkVHbAQrnEOe'
 
-function runCli(args, env) {
+function runCli(args: string[], env: NodeJS.ProcessEnv) {
   return spawnSync(process.execPath, ['bin/authvora.js', ...args], {
     cwd: packageRoot,
     encoding: 'utf8',
@@ -25,7 +26,7 @@ function runCli(args, env) {
   })
 }
 
-function envFor(databaseUrl, features) {
+function envFor(databaseUrl: string, features: string): NodeJS.ProcessEnv {
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (key.startsWith('AUTHVORA_')) delete env[key]
@@ -38,17 +39,17 @@ function envFor(databaseUrl, features) {
   return env
 }
 
-function fixture(name) {
+function fixture(name: string) {
   return path.join(fixtures, name)
 }
 
-function body(name) {
+function body(name: string) {
   return JSON.parse(readFileSync(fixture(name), 'utf8'))
 }
 
-function count(db, sql, params = []) {
+function count(db: DatabaseSync, sql: string, params: import('node:sqlite').SQLInputValue[] = []) {
   const row = db.prepare(sql).get(...params)
-  return Number(row.n)
+  return Number(defined(row).n)
 }
 
 test('help lists import', () => {
@@ -87,17 +88,17 @@ test('import fixtures preserve ids and bcrypt hashes and do not create sessions'
       ).all(ADA)
       assert.equal(passwords.length, 2)
       const active = passwords.find((row) => row.id === 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
-      assert.equal(active.password_hash, ACTIVE_HASH)
-      assert.equal(Number(active.active), 1)
+      assert.equal(defined(active).password_hash, ACTIVE_HASH)
+      assert.equal(Number(defined(active).active), 1)
       assert.equal(count(db, 'SELECT COUNT(*) AS n FROM authvora_sessions'), 0)
       const identity = db.prepare('SELECT provider, subject, email FROM authvora_oauth_identities WHERE user_id = ?').get(GRACE)
-      assert.equal(identity.provider, 'google')
-      assert.equal(identity.subject, 'google-subject-imported')
+      assert.equal(defined(identity).provider, 'google')
+      assert.equal(defined(identity).subject, 'google-subject-imported')
       const tenant = db.prepare('SELECT founder_user_id, name FROM authvora_tenants WHERE id = ?').get(TENANT)
-      assert.equal(tenant.founder_user_id, ADA)
-      assert.equal(tenant.name, 'Northwind')
+      assert.equal(defined(tenant).founder_user_id, ADA)
+      assert.equal(defined(tenant).name, 'Northwind')
       const member = db.prepare('SELECT role FROM authvora_tenant_members WHERE id = ?').get('55555555-5555-4555-8555-555555555555')
-      assert.equal(member.role, 'member')
+      assert.equal(defined(member).role, 'member')
       assert.equal(count(db, 'SELECT COUNT(*) AS n FROM authvora_users WHERE id = ?', [NDJSON_USER]), 1)
     } finally {
       db.close()

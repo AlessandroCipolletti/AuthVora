@@ -6,8 +6,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { assertEmailVerificationUnlocked, createAuthvora, isEmailVerificationLockout } from 'authvora/server'
+import { assertEmailVerificationUnlocked, createAuthvora, isEmailVerificationLockout, AuthvoraError, type AuthvoraConfigInput, type AuthvoraEvent, type SignupInput } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
+import { present, rejected, type AuthHandler, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -22,15 +23,15 @@ function clock(start = '2026-01-01T00:00:00.000Z') {
   let now = Date.parse(start)
   return {
     now: () => new Date(now),
-    advance(ms) {
+    advance(ms: number) {
       now += ms
     },
   }
 }
 
-function openMail(overrides = {}) {
+function openMail(overrides: Partial<AuthvoraConfigInput> = {}) {
   const mailer = createFakeMailer()
-  const events = []
+  const events: AuthvoraEvent[] = []
   const auth = createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['email-verification'],
@@ -46,33 +47,27 @@ function openMail(overrides = {}) {
     oauth: {},
     hooks: {
       sendMail: (message) => mailer.sendMail(message),
-      onEvent: (event) => events.push(event),
+      onEvent: (event) => {
+        events.push(event)
+      },
     },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
   return { auth, mailer, events }
 }
 
-function signupInput(email = 'ada@example.com', extra = {}) {
+function signupInput(email = 'ada@example.com', extra: Partial<SignupInput> = {}): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true, firstName: 'Ada', preferredLanguage: 'en', ...extra }
 }
 
-function tokenOf(mailer, type = 'email_verification') {
+function tokenOf(mailer: ReturnType<typeof createFakeMailer>, type = 'email_verification'): string {
   const message = [...mailer.messages].reverse().find((item) => item.type === type)
-  assert.ok(message?.data.token, type)
-  return message.data.token
+  assert.ok(message, type)
+  return present(message.data.token)
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
-function post(handler, pathname, body, headers = {}) {
+function post(handler: AuthHandler, pathname: string, body: unknown, headers: Record<string, string> = {}) {
   return handler(
     new Request(`http://127.0.0.1${pathname}`, {
       method: 'POST',
@@ -82,7 +77,7 @@ function post(handler, pathname, body, headers = {}) {
   )
 }
 
-function sha256(value) {
+function sha256(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
 
@@ -100,8 +95,8 @@ test('verification mail, confirm, grace, and resend cooldown', async () => {
     assert.equal(first.data.firstName, 'Ada')
     assert.equal(typeof first.data.token, 'string')
     assert.equal(typeof first.data.expiresAt, 'string')
-    assert.equal(JSON.stringify(events).includes(first.data.token), false)
-    assert.equal(JSON.stringify(session).includes(first.data.token), false)
+    assert.equal(JSON.stringify(events).includes(present(first.data.token)), false)
+    assert.equal(JSON.stringify(session).includes(present(first.data.token)), false)
 
     const verified = await auth.sessions.verifyAccess(session.accessToken)
     assert.equal(verified.emailVerificationLockout, false)
@@ -116,14 +111,14 @@ test('verification mail, confirm, grace, and resend cooldown', async () => {
     assert.equal(cooled.httpStatus, 429)
     assert.equal(cooled.details.retryAfterSeconds, 60)
 
-    const confirmed = await auth.email.confirm(first.data.token)
+    const confirmed = await auth.email.confirm(present(first.data.token))
     assert.equal(typeof confirmed.user.emailVerifiedAt, 'string')
     assert.equal(confirmed.user.emailVerifiedAt, confirmed.user.updatedAt)
     assert.notEqual(confirmed.sessionId, session.sessionId)
     assert.equal(events.filter((event) => event.event === 'email.verified').length, 1)
     assert.equal(mailer.messages.filter((message) => message.type === 'email_verified').length, 1)
-    assert.equal(mailer.messages.find((message) => message.type === 'email_verified').data.token, undefined)
-    const again = await rejected(auth.email.confirm(first.data.token))
+    assert.equal(defined(mailer.messages.find((message) => message.type === 'email_verified')).data.token, undefined)
+    const again = await rejected(auth.email.confirm(present(first.data.token)))
     assert.equal(again.code, 'INVALID_VERIFICATION_TOKEN')
     assert.equal(again.httpStatus, 400)
     assert.equal(events.filter((event) => event.event === 'email.verified').length, 1)
@@ -165,7 +160,7 @@ test('unverified verify stays open inside grace and reports lockout after it', a
     assert.equal(isEmailVerificationLockout(outsideBody.user, { graceHours: 24 }, time.now()), true)
     assert.throws(
       () => assertEmailVerificationUnlocked(outsideBody.user, { graceHours: 24 }, time.now()),
-      (error) => error.code === 'EMAIL_NOT_VERIFIED_LOCKOUT' && error.httpStatus === 403,
+      (error: unknown) => error instanceof AuthvoraError && error.code === 'EMAIL_NOT_VERIFIED_LOCKOUT' && error.httpStatus === 403,
     )
     const expiredLink = await post(handler, '/v1/email/confirm', { token: signupToken })
     assert.equal(expiredLink.status, 400)
@@ -174,7 +169,7 @@ test('unverified verify stays open inside grace and reports lockout after it', a
     const resent = await post(handler, '/v1/email/resend', {}, { authorization: `Bearer ${logged.accessToken}` })
     assert.equal(resent.status, 200)
     assert.equal((await resent.json()).message, GENERIC_VERIFY)
-    const firstResend = mailer.messages.at(-1).data.token
+    const firstResend = defined(mailer.messages.at(-1)).data.token
     const early = await post(handler, '/v1/email/resend', {}, { authorization: `Bearer ${logged.accessToken}` })
     assert.equal(early.status, 429)
     const earlyBody = await early.json()
@@ -185,7 +180,7 @@ test('unverified verify stays open inside grace and reports lockout after it', a
     time.advance(61_000)
     const resentAgain = await post(handler, '/v1/email/resend', {}, { authorization: `Bearer ${logged.accessToken}` })
     assert.equal(resentAgain.status, 200)
-    const latest = mailer.messages.at(-1).data.token
+    const latest = defined(mailer.messages.at(-1)).data.token
     assert.notEqual(latest, firstResend)
     const stale = await post(handler, '/v1/email/confirm', { token: firstResend })
     assert.equal(stale.status, 400)
@@ -251,7 +246,7 @@ test('skip verification, console delivery, and startup guards', async () => {
     await skipped.auth.close()
   }
 
-  const lines = []
+  const lines: string[] = []
   const original = console.log
   console.log = (...parts) => {
     lines.push(parts.map(String).join(' '))
@@ -273,7 +268,7 @@ test('skip verification, console delivery, and startup guards', async () => {
     const body = lines.join('\n')
     assert.match(body, /\[authvora\] email_verification console@example.com/)
     const token = body.trim().split('\n').at(-1)
-    const confirmed = await logged.email.confirm(token)
+    const confirmed = await logged.email.confirm(present(token))
     assert.equal(typeof confirmed.user.emailVerifiedAt, 'string')
     assert.match(lines.join('\n'), /\[authvora\] email_verified console@example.com/)
   } finally {
@@ -283,11 +278,11 @@ test('skip verification, console delivery, and startup guards', async () => {
 
   assert.throws(
     () => openMail({ hooks: {} }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
   assert.throws(
     () => openMail({ emailVerification: { graceHours: 0 } }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
   assert.throws(
     () =>
@@ -301,7 +296,7 @@ test('skip verification, console delivery, and startup guards', async () => {
         bcryptCost: 12,
         logAuthEmailsToConsole: true,
       }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
   assert.throws(
     () =>
@@ -315,7 +310,7 @@ test('skip verification, console delivery, and startup guards', async () => {
         bcryptCost: 12,
         skipEmailVerification: true,
       }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 
   const dev = openMail({
@@ -360,7 +355,7 @@ test('verification tokens are stored as hashes and disabled routes stay unmounte
     const db = new DatabaseSync(file)
     try {
       const row = db.prepare('SELECT email_verification_token_hash FROM authvora_users').get()
-      assert.equal(row.email_verification_token_hash, sha256(token))
+      assert.equal(defined(row).email_verification_token_hash, sha256(token))
       assert.equal(JSON.stringify(row).includes(token), false)
     } finally {
       db.close()
@@ -387,8 +382,8 @@ test('verification tokens are stored as hashes and disabled routes stay unmounte
     const after = new DatabaseSync(file)
     try {
       const row = after.prepare('SELECT email_verification_token_hash, email_verified_at FROM authvora_users').get()
-      assert.equal(row.email_verification_token_hash, null)
-      assert.equal(typeof row.email_verified_at, 'string')
+      assert.equal(defined(row).email_verification_token_hash, null)
+      assert.equal(typeof defined(row).email_verified_at, 'string')
     } finally {
       after.close()
     }

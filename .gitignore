@@ -12,3 +12,4 @@ coverage
 *.sqlite-journal
 .husky/_
 graphify-out/
+bench-log.txt

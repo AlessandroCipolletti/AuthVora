@@ -19,7 +19,7 @@ Confirm these before serving traffic. `authvora doctor --json` must exit 0. Warn
 ## Login
 
 - Enable `login-abuse-protection`. Doctor warns `LOGIN_ABUSE_DISABLED` when it is off.
-- Leave bcrypt cost at 12 or higher. Test mode is the only mode that may use a lower cost.
+- Leave bcrypt cost at 12 or higher. Test mode is the only mode that may use a lower cost. Measured login cost is in [performance](../performance.md).
 - Browser apps use `authMode: 'cookie'` or `both`, HttpOnly cookies, and `X-Authvora-CSRF`. Do not put access tokens in `localStorage`.
 - Keep `AUTHVORA_SKIP_EMAIL_VERIFICATION` and `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE` off. Production refuses both at startup.
 - Pass `sendMail` from the host when email verification, password reset, or email OTP is enabled. The CLI warns `MAIL_ADAPTER_MISSING` because it cannot see that hook. `auth.doctor()` in the server reports `MAIL_ADAPTER_READY`.

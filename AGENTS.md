@@ -12,12 +12,15 @@ From the repository root, with pnpm and Node `>=22.13`:
 pnpm install
 pnpm run ci
 pnpm run verify
+pnpm bench
 node packages/authvora/bin/authvora.js --help
 ```
 
-`pnpm run ci` typechecks the package and `examples/`, runs ESLint, checks branding, and runs `pnpm manifest:check`. It does not run tests. Husky pre-commit runs `pnpm run ci`. GitHub Actions runs the same script on every push and pull request to `main` or `master`. `manifest:check` fails when a `tested` feature has no allowlisted test file, when the two capability files differ, or when `llms.txt` drops a required agent page.
+`pnpm run ci` typechecks the package, the package tests, and `examples/`, runs ESLint, checks branding, and runs `pnpm manifest:check`. It does not run tests. Husky pre-commit runs `pnpm run ci`. GitHub Actions runs the same script on every push and pull request to `main` or `master`. `manifest:check` fails when a `tested` feature has no allowlisted test file, when the two capability files differ, or when `llms.txt` drops a required agent page.
 
-`pnpm run verify` runs `pnpm run ci`, the package tests, the release-script tests, and `pnpm run recipes`. Run verify before opening a pull request. The package tests include doctor and `authvora import`.
+`pnpm run verify` runs `pnpm run ci`, the package tests, the release-script tests, and `pnpm run recipes`. Run verify before opening a pull request. The package tests include doctor and `authvora import`. The tests are TypeScript and run against `dist/`.
+
+`pnpm bench` times signup, known-user login, unknown-email login, refresh, and `verifyAccess` at bcrypt cost 12. It ignores `AUTHVORA_*` from the environment for that run. Results and the method are in [docs/performance.md](docs/performance.md). A thrown scenario fails the command. A slow machine does not. The monthly workflow runs it. Pull-request CI does not.
 
 `pnpm run recipes` runs `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `fake-facebook-login`, `fake-github-login`, `fake-apple-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, `webhook-delivery`, and `import-existing`. `admin-search` uses a temporary SQLite file so the host can set `is_admin`. `webhook-delivery` listens on loopback. The others use in-memory SQLite. Optional database drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
 

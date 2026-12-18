@@ -33,6 +33,7 @@ const agentDocs = [
   'docs/guides/import-existing-users.md',
   'docs/limitations.md',
   'docs/stability.md',
+  'docs/performance.md',
   'docs/releasing.md',
   'docs/reference/sdk-api.md',
   'docs/reference/rest-api.md',

@@ -21,3 +21,5 @@ Use the same fakes on their own when a test needs other features:
 - `totpCode(base32Secret, now, windowStep)` returns the current authenticator code.
 
 `mode: 'test'` is the only mode that accepts a short JWT secret. Do not use it in production. `pnpm run recipes` covers password signup, email verification, password reset, login-method discovery, each OAuth provider, passkeys, TOTP, email OTP, tenant invite, API key export, admin search, lockout, cookie CSRF, MCP loopback, webhook delivery, and import. SQLite is what CI always runs.
+
+`pnpm bench` times signup, login, refresh, and `verifyAccess` at bcrypt cost 12. The numbers and the method are in [performance](../performance.md). The stats helper has a fast unit test. The slow loop is not part of `pnpm test`.

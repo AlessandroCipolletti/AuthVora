@@ -6,8 +6,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, AuthvoraError, type AuthvoraConfigInput, type AuthvoraEvent } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
+import { defined, present, rejected } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -18,7 +19,7 @@ const STRONG = 'production-jwt-secret-with-entropy-01'
 const PASSWORD = 'Password1'
 const GENERIC = 'If an account exists for that email, a sign-in code will be sent.'
 
-function sha256(value) {
+function sha256(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
 
@@ -26,13 +27,13 @@ function clock(start = Date.parse('2026-06-01T12:00:00.000Z')) {
   let current = start
   return {
     now: () => new Date(current),
-    advance(ms) {
+    advance(ms: number) {
       current += ms
     },
   }
 }
 
-function open(mailer, overrides = {}) {
+function open(mailer: ReturnType<typeof createFakeMailer>, overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['email-otp'],
@@ -51,33 +52,27 @@ function open(mailer, overrides = {}) {
     webauthn: {},
     hooks: { sendMail: (message) => mailer.sendMail(message) },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function claimsOf(token) {
+function claimsOf(token: string) {
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 }
 
-function codeOf(mailer) {
+function codeOf(mailer: ReturnType<typeof createFakeMailer>): string {
   const message = mailer.messages.at(-1)
+  assert.ok(message)
   assert.equal(message.type, 'email_otp')
-  assert.match(message.data.token, /^\d{6}$/)
-  return message.data.token
+  const token = present(message.data.token)
+  assert.match(token, /^\d{6}$/)
+  return token
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
 test('email OTP is six digits, lasts five minutes, and only the hash is stored', async () => {
   const time = clock()
-  const logs = []
-  const events = []
+  const logs: string[] = []
+  const events: AuthvoraEvent[] = []
   const original = console.log
   console.log = (...args) => {
     logs.push(args.map((item) => String(item)).join(' '))
@@ -105,7 +100,7 @@ test('email OTP is six digits, lasts five minutes, and only the hash is stored',
     const known = await auth.emailOtp.request('Ada@Example.com', { ip: '203.0.113.10' })
     assert.equal(known.message, unknown.message)
     const code = codeOf(mailer)
-    assert.equal(Date.parse(mailer.messages[0].data.expiresAt) - time.now().getTime(), 5 * 60 * 1000)
+    assert.equal(Date.parse(present(mailer.messages[0].data.expiresAt)) - time.now().getTime(), 5 * 60 * 1000)
     const previous = code
     await auth.emailOtp.request('ada@example.com')
     const next = codeOf(mailer)
@@ -144,8 +139,8 @@ test('email OTP is six digits, lasts five minutes, and only the hash is stored',
     try {
       const rows = db.prepare('SELECT code_hash, ip FROM authvora_email_login_otps').all()
       assert.equal(rows.length >= 1, true)
-      assert.equal(rows.every((row) => /^[a-f0-9]{64}$/.test(row.code_hash)), true)
-      assert.equal(rows.some((row) => row.code_hash === sha256(mailer.messages[0].data.token)), true)
+      assert.equal(rows.every((row) => /^[a-f0-9]{64}$/.test(present(row.code_hash))), true)
+      assert.equal(rows.some((row) => row.code_hash === sha256(present(mailer.messages[0].data.token))), true)
       assert.equal(rows.some((row) => row.ip === '203.0.113.10'), true)
       for (const message of mailer.messages) {
         assert.equal(rows.some((row) => row.code_hash === message.data.token), false)
@@ -214,7 +209,7 @@ test('unknown addresses stay generic, signup is opt-in, and a disabled account i
   const nextMail = createFakeMailer()
   const next = open(nextMail, { storage: { databaseUrl }, now: () => time.now(), loginMethods: ['password', 'email_otp'] })
   try {
-    const code = mail.messages.at(-1).data.token
+    const code = defined(mail.messages.at(-1)).data.token
     const error = await rejected(next.emailOtp.verify({ email: 'ada@example.com', code }))
     assert.equal(error.code, 'ACCOUNT_DISABLED')
   } finally {
@@ -295,6 +290,6 @@ test('email OTP discovery, mail doctor, and required TOTP still challenge', asyn
         oauth: {},
         logAuthEmailsToConsole: true,
       }),
-    (error) => error.code === 'INVALID_CONFIG',
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG',
   )
 })

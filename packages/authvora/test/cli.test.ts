@@ -8,6 +8,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { AUTHVORA_VERSION, createAuthvora } from 'authvora/server'
 import { readManifest } from 'authvora/manifest'
+import { nested, requireRecord } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP|WEBHOOK)_/.test(key)) delete process.env[key]
@@ -22,7 +23,7 @@ const APPLE = 'apple-private-key-marker-value-xyz'
 const WEBHOOK = 'webhook-encryption-marker-value-ok'
 const DB_PASSWORD = 'db-password-marker'
 
-function runCli(args, env, cwd = packageRoot) {
+function runCli(args: string[], env: NodeJS.ProcessEnv, cwd = packageRoot) {
   return spawnSync(process.execPath, ['bin/authvora.js', ...args], {
     cwd,
     encoding: 'utf8',
@@ -30,7 +31,7 @@ function runCli(args, env, cwd = packageRoot) {
   })
 }
 
-function cleanEnv(databaseUrl) {
+function cleanEnv(databaseUrl: string): NodeJS.ProcessEnv {
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (key.startsWith('AUTHVORA_')) delete env[key]
@@ -44,7 +45,7 @@ function cleanEnv(databaseUrl) {
   return env
 }
 
-function tables(file) {
+function tables(file: string) {
   const db = new DatabaseSync(file)
   try {
     return db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
@@ -174,11 +175,11 @@ test('doctor json redacts secrets and reports the mail adapter', async () => {
     assert.equal(text.includes(GOOGLE), false)
     assert.equal(text.includes(APPLE), false)
     assert.equal(text.includes(WEBHOOK), false)
-    assert.equal(report.config.hasJwtSecret, true)
-    assert.equal(report.config.hasTotpPepper, true)
-    assert.equal(report.config.hasWebhookEncryptionKey, true)
-    assert.equal(report.config.oauth.google.configured, true)
-    assert.equal(report.config.oauth.apple.hasPrivateKey, true)
+    assert.equal(requireRecord(report.config).hasJwtSecret, true)
+    assert.equal(requireRecord(report.config).hasTotpPepper, true)
+    assert.equal(requireRecord(report.config).hasWebhookEncryptionKey, true)
+    assert.equal(nested(report.config, 'oauth', 'google', 'configured'), true)
+    assert.equal(nested(report.config, 'oauth', 'apple', 'hasPrivateKey'), true)
     assert.ok(report.checks.some((check) => check.code === 'MAIL_ADAPTER_READY' && check.ok))
   } finally {
     await auth.close()
@@ -201,8 +202,8 @@ test('cli doctor redacts env secrets and warns when sendMail is not visible', ()
     assert.equal(doctor.stdout.includes(JWT), false)
     assert.equal(doctor.stdout.includes(WEBHOOK), false)
     assert.equal(doctor.stdout.includes(GOOGLE), false)
-    assert.equal(report.config.hasJwtSecret, true)
-    assert.equal(report.config.hasWebhookEncryptionKey, true)
+    assert.equal(requireRecord(report.config).hasJwtSecret, true)
+    assert.equal(requireRecord(report.config).hasWebhookEncryptionKey, true)
     assert.ok(report.warnings.includes('MAIL_ADAPTER_MISSING'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -297,11 +298,15 @@ test('production doctor rejects the init JWT sample and redacts credentialed url
     assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr)
     const doctor = runCli(['doctor', '--json'], env)
     assert.equal(doctor.status, 1, doctor.stdout + doctor.stderr)
-    const report = JSON.parse(doctor.stdout)
+    const report = JSON.parse(doctor.stdout) as {
+      ok: boolean
+      checks: Array<{ code: string }>
+      config: Record<string, unknown> | null
+    }
     assert.equal(report.ok, false)
     assert.ok(report.checks.some((check) => check.code === 'JWT_SECRET_WEAK'))
     assert.equal(doctor.stdout.includes(sample), false)
-    assert.equal(report.config.hasJwtSecret, true)
+    assert.equal(requireRecord(report.config).hasJwtSecret, true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

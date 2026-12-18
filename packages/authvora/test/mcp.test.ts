@@ -6,8 +6,9 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createPkce, mcpAuthorizeUrl, readAuthorizationRedirect } from 'authvora/mcp'
 import { createAuthvoraHandler } from 'authvora/http'
-import { AUTHVORA_VERSION, createAuthvora } from 'authvora/server'
+import { AUTHVORA_VERSION, createAuthvora, type AuthvoraConfigInput, type AuthvoraEvent, type SignupInput } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
+import { present, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -20,7 +21,7 @@ const LOGIN = 'http://127.0.0.1/login'
 const LOOPBACK = 'http://127.0.0.1:7779/oauth/callback'
 const STATE = 'state-state-state-state'
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['mcp-oauth'],
@@ -43,14 +44,14 @@ function open(overrides = {}) {
       redirectOrigins: ['https://gates.example'],
     },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function signupBody(email = 'ada@example.com') {
+function signupBody(email = 'ada@example.com'): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true }
 }
 
-async function codeOf(promise) {
+async function codeOf(promise: Promise<unknown>): Promise<string> {
   try {
     await promise
     return ''
@@ -59,7 +60,7 @@ async function codeOf(promise) {
   }
 }
 
-function claims(token) {
+function claims(token: string) {
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 }
 
@@ -80,11 +81,13 @@ test('mcp routes stay disabled until the feature is on', async () => {
 test('public client login return, code, rotation, revoke, and hashed storage', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'authvora-mcp-'))
   const databaseUrl = `sqlite:${path.join(dir, 'auth.sqlite')}`
-  const events = []
+  const events: AuthvoraEvent[] = []
   const auth = open({
     storage: { databaseUrl },
     features: ['mcp-oauth', 'account-lifecycle'],
-    hooks: { onEvent: (event) => events.push(event) },
+    hooks: { onEvent: (event) => {
+        events.push(event)
+      } },
   })
   try {
     const handler = createAuthvoraHandler({ authvora: auth })
@@ -120,13 +123,13 @@ test('public client login return, code, rotation, revoke, and hashed storage', a
     })
     const anonymous = await handler(new Request(`${authorize}&returnUrl=${encodeURIComponent('https://evil.example/phish')}`))
     assert.equal(anonymous.status, 302)
-    const login = new URL(anonymous.headers.get('location'))
+    const login = new URL(present(anonymous.headers.get('location')))
     assert.equal(login.origin + login.pathname, LOGIN)
-    const returnUrl = new URL(login.searchParams.get('returnUrl'))
+    const returnUrl = new URL(present(login.searchParams.get('returnUrl')))
     assert.equal(returnUrl.origin, ISSUER)
     assert.equal(returnUrl.pathname, '/mcp/oauth/continue')
     assert.match(returnUrl.searchParams.get('sessionId') ?? '', /^[0-9a-f-]{36}$/i)
-    assert.equal(anonymous.headers.get('location').includes('evil.example'), false)
+    assert.equal(present(anonymous.headers.get('location')).includes('evil.example'), false)
 
     const signup = await handler(
       new Request(`${ISSUER}/v1/signup`, {
@@ -141,10 +144,10 @@ test('public client login return, code, rotation, revoke, and hashed storage', a
       new Request(returnUrl, { headers: { authorization: `Bearer ${session.accessToken}` } }),
     )
     assert.equal(continued.status, 302)
-    const redirected = readAuthorizationRedirect(continued.headers.get('location'))
+    const redirected = readAuthorizationRedirect(present(continued.headers.get('location')))
     assert.equal(redirected.state, STATE)
     assert.ok(redirected.code)
-    assert.equal(new URL(continued.headers.get('location')).origin, 'http://127.0.0.1:7779')
+    assert.equal(new URL(present(continued.headers.get('location'))).origin, 'http://127.0.0.1:7779')
 
     const wrong = await handler(
       new Request(`${ISSUER}/mcp/oauth/token`, {
@@ -187,8 +190,8 @@ test('public client login return, code, rotation, revoke, and hashed storage', a
     assert.equal(accessClaims.cid, client.client_id)
     assert.equal(await codeOf(auth.sessions.verifyAccess(token.access_token)), 'SESSION_EXPIRED')
     const verified = await auth.mcp.verifyAccess(token.access_token)
-    assert.equal(verified.userId, session.user.id)
-    assert.deepEqual(verified.scopes, ['docs:read'])
+    assert.equal(defined(verified).userId, session.user.id)
+    assert.deepEqual(defined(verified).scopes, ['docs:read'])
 
     const replay = await handler(
       new Request(`${ISSUER}/mcp/oauth/token`, {
@@ -234,7 +237,7 @@ test('public client login return, code, rotation, revoke, and hashed storage', a
         scope: 'docs:read docs:write',
       }), { headers: { authorization: `Bearer ${session.accessToken}` } }),
     )
-    const secondCode = readAuthorizationRedirect(again.headers.get('location'))
+    const secondCode = readAuthorizationRedirect(present(again.headers.get('location')))
     const secondToken = await auth.mcp.token({
       grant_type: 'authorization_code',
       client_id: client.client_id,
@@ -339,7 +342,7 @@ test('continue hook redirect, allowlist, scopes, and confidential clients', asyn
       redirect_uris: [LOOPBACK],
       token_endpoint_auth_method: 'client_secret_post',
     })
-    assert.match(client.client_secret, /^avs_[0-9a-f]{64}$/)
+    assert.match(present(client.client_secret), /^avs_[0-9a-f]{64}$/)
     const signup = await auth.users.signup(signupBody())
     const pkce = createPkce()
     const held = await handler(
@@ -353,7 +356,7 @@ test('continue hook redirect, allowlist, scopes, and confidential clients', asyn
     )
     assert.equal(held.status, 302)
     assert.equal(held.headers.get('location'), 'https://gates.example/hold')
-    assert.equal(readAuthorizationRedirect(held.headers.get('location')).code, null)
+    assert.equal(readAuthorizationRedirect(present(held.headers.get('location'))).code, null)
 
     const plain = new URL(mcpAuthorizeUrl({
       issuer: ISSUER,
@@ -372,7 +375,7 @@ test('continue hook redirect, allowlist, scopes, and confidential clients', asyn
       }),
     )
     assert.equal(released.status, 302)
-    const redirected = readAuthorizationRedirect(released.headers.get('location'))
+    const redirected = readAuthorizationRedirect(present(released.headers.get('location')))
     assert.ok(redirected.code)
     assert.equal(await codeOf(auth.mcp.token({
       grant_type: 'authorization_code',

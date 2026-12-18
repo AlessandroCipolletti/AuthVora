@@ -6,8 +6,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora, toPayvoraAuthenticate } from 'authvora/server'
+import { createAuthvora, toPayvoraAuthenticate, AuthvoraError, type AuthvoraConfigInput, type AuthvoraEvent, type CanInviteMembersCheck, type SignupInput } from 'authvora/server'
 import { createFakeMailer } from 'authvora/testing'
+import { rejected, type AuthHandler, present, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -17,11 +18,11 @@ const SECRET = 'test-secret-test-secret-test-secret'
 const PASSWORD = 'Password1'
 const HOUR = 48 * 60 * 60 * 1000
 
-function sha256(value) {
+function sha256(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
 
-function open(overrides = {}) {
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
   return createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     features: ['tenancy'],
@@ -37,23 +38,23 @@ function open(overrides = {}) {
     signupMode: 'open',
     oauth: {},
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
 }
 
-function signupInput(email = 'ada@example.com', extra = {}) {
+function signupInput(email = 'ada@example.com', extra: Partial<SignupInput> = {}): SignupInput {
   return { email, password: PASSWORD, acceptedTermsAndPrivacy: true, firstName: 'Ada', ...extra }
 }
 
-function claimsOf(token) {
+function claimsOf(token: string) {
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 }
 
-function fileDatabase() {
+function fileDatabase(): { dir: string; databaseUrl: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'authvora-tenant-'))
   return { dir, databaseUrl: `sqlite:${path.join(dir, 'auth.sqlite')}` }
 }
 
-function withFile(databaseUrl, fn) {
+function withFile<T>(databaseUrl: string, fn: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(databaseUrl.slice('sqlite:'.length))
   try {
     return fn(db)
@@ -66,22 +67,14 @@ function clock(start = Date.parse('2026-06-01T12:00:00.000Z')) {
   let current = start
   return {
     now: () => new Date(current),
-    advance(ms) {
+    advance(ms: number) {
       current += ms
     },
   }
 }
 
-async function rejected(promise) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  assert.fail('expected a rejection')
-}
 
-function call(handler, method, pathname, body, headers = {}) {
+function call(handler: AuthHandler, method: string, pathname: string, body: unknown, headers: Record<string, string> = {}) {
   return handler(
     new Request(`http://127.0.0.1${pathname}`, {
       method,
@@ -91,17 +84,17 @@ function call(handler, method, pathname, body, headers = {}) {
   )
 }
 
-function bearer(token) {
+function bearer(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` }
 }
 
-async function bodyOf(response) {
+async function bodyOf(response: Response) {
   return { status: response.status, body: await response.json(), headers: response.headers }
 }
 
 test('signup creates a personal tenant and stores only the invite hash', async () => {
-  const events = []
-  const created = []
+  const events: AuthvoraEvent[] = []
+  const created: string[] = []
   const mailer = createFakeMailer()
   const { dir, databaseUrl } = fileDatabase()
   const auth = open({
@@ -131,14 +124,14 @@ test('signup creates a personal tenant and stores only the invite hash', async (
     for (const table of ['authvora_tenants', 'authvora_tenant_members', 'authvora_tenant_invites', 'authvora_tenant_member_audit']) {
       assert.equal(doctor.presentTables.includes(table), true, table)
     }
-    const invite = await auth.tenants.invite(session.accessToken, session.tenantId, { email: 'grace@example.com' })
-    assert.equal(mailer.messages.at(-1).type, 'tenant_invite')
-    assert.equal(mailer.messages.at(-1).data.token, invite.token)
-    assert.equal(mailer.messages.at(-1).data.tenantName, 'Ada')
+    const invite = await auth.tenants.invite(session.accessToken, present(session.tenantId), { email: 'grace@example.com' })
+    assert.equal(defined(mailer.messages.at(-1)).type, 'tenant_invite')
+    assert.equal(defined(mailer.messages.at(-1)).data.token, invite.token)
+    assert.equal(defined(mailer.messages.at(-1)).data.tenantName, 'Ada')
     assert.equal(JSON.stringify(events).includes(invite.token), false)
     await auth.close()
     const row = withFile(databaseUrl, (db) => db.prepare('SELECT token_hash FROM authvora_tenant_invites').get())
-    assert.equal(row.token_hash, sha256(invite.token))
+    assert.equal(defined(row).token_hash, sha256(invite.token))
     const bytes = readFileSync(databaseUrl.slice('sqlite:'.length))
     assert.equal(bytes.includes(Buffer.from(invite.token)), false)
   } finally {
@@ -187,11 +180,13 @@ test('personal tenant can be skipped, and tenancy routes stay disabled until the
 })
 
 test('invites, roles, transfer, and the active tenant header', async () => {
-  const events = []
+  const events: AuthvoraEvent[] = []
   const { dir, databaseUrl } = fileDatabase()
   const auth = open({
     storage: { databaseUrl },
-    hooks: { onEvent: (event) => events.push(event) },
+    hooks: { onEvent: (event) => {
+        events.push(event)
+      } },
   })
   const handler = createAuthvoraHandler({ authvora: auth })
   try {
@@ -239,7 +234,7 @@ test('invites, roles, transfer, and the active tenant header', async () => {
     assert.equal(bobLogin.status, 401)
     assert.equal(bobLogin.body.code, 'INVALID_CREDENTIALS')
     const pending = await bodyOf(await call(handler, 'GET', `/v1/tenants/${ada.tenantId}/members`, undefined, bearer(ada.accessToken)))
-    assert.equal(pending.body.invites.some((item) => item.email === 'grace@example.com' && item.status === 'pending'), true)
+    assert.equal(pending.body.invites.some((item: { email: string; status: string }) => item.email === 'grace@example.com' && item.status === 'pending'), true)
 
     const graceSignup = await bodyOf(
       await call(handler, 'POST', '/v1/signup', signupInput('grace@example.com', { inviteToken: invite.body.token })),
@@ -252,10 +247,10 @@ test('invites, roles, transfer, and the active tenant header', async () => {
     assert.equal(claimsOf(grace.accessToken).role, undefined)
     const graceList = await auth.tenants.list(grace.accessToken)
     assert.equal(graceList.tenants.length, 2)
-    assert.equal(graceList.tenants.find((tenant) => tenant.id === ada.tenantId).isFounder, false)
+    assert.equal(defined(graceList.tenants.find((tenant) => tenant.id === ada.tenantId)).isFounder, false)
     const personal = graceList.tenants.find((tenant) => tenant.id !== ada.tenantId)
     const forbidden = await bodyOf(
-      await call(handler, 'POST', '/v1/verify', {}, { ...bearer(ada.accessToken), 'x-authvora-tenant-id': personal.id }),
+      await call(handler, 'POST', '/v1/verify', {}, { ...bearer(ada.accessToken), 'x-authvora-tenant-id': defined(personal).id }),
     )
     assert.equal(forbidden.status, 403)
     assert.equal(forbidden.body.code, 'TENANT_FORBIDDEN')
@@ -361,14 +356,14 @@ test('invite permission follows the hook, including a revoke at accept time', as
   const members = open({ hooks: { canInviteMembers: () => true } })
   try {
     const ada = await blocked.users.signup(signupInput())
-    const denied = await rejected(blocked.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' }))
+    const denied = await rejected(blocked.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'grace@example.com' }))
     assert.equal(denied.code, 'INVITE_NOT_ALLOWED')
     allowed = true
-    const created = await blocked.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' })
+    const created = await blocked.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'grace@example.com' })
     assert.equal(typeof created.token, 'string')
 
     const owner = await gated.users.signup(signupInput('owner@example.com'))
-    const invite = await gated.tenants.invite(owner.accessToken, owner.tenantId, { email: 'grace@example.com' })
+    const invite = await gated.tenants.invite(owner.accessToken, present(owner.tenantId), { email: 'grace@example.com' })
     openGate = false
     const revoked = await rejected(gated.users.signup(signupInput('grace@example.com', { inviteToken: invite.token })))
     assert.equal(revoked.code, 'INVITE_NOT_ALLOWED')
@@ -377,10 +372,10 @@ test('invite permission follows the hook, including a revoke at accept time', as
     assert.equal(stale.code, 'INVITE_INVALID')
 
     const host = await members.users.signup(signupInput('host@example.com'))
-    const pending = await members.tenants.invite(host.accessToken, host.tenantId, { email: 'member@example.com' })
+    const pending = await members.tenants.invite(host.accessToken, present(host.tenantId), { email: 'member@example.com' })
     const member = await members.users.signup(signupInput('member@example.com', { inviteToken: pending.token }))
     assert.equal(member.role, 'member')
-    const byMember = await members.tenants.invite(member.accessToken, host.tenantId, { email: 'next@example.com' })
+    const byMember = await members.tenants.invite(member.accessToken, present(host.tenantId), { email: 'next@example.com' })
     assert.equal(byMember.invite.email, 'next@example.com')
   } finally {
     await blocked.close()
@@ -390,10 +385,11 @@ test('invite permission follows the hook, including a revoke at accept time', as
 })
 
 test('canInviteMembers tells a new invite from an accept', async () => {
-  const checks = []
+  const checks: CanInviteMembersCheck[] = []
   const auth = open({
     hooks: {
       canInviteMembers(_tenantId, _actor, check) {
+        assert.ok(check)
         checks.push(check)
         return true
       },
@@ -401,7 +397,7 @@ test('canInviteMembers tells a new invite from an accept', async () => {
   })
   try {
     const ada = await auth.users.signup(signupInput('gate@example.com'))
-    const created = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' })
+    const created = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'grace@example.com' })
     assert.deepEqual(checks.at(-1), { action: 'invite' })
     const grace = await auth.users.signup(signupInput('grace@example.com'))
     await auth.tenants.acceptInvite(grace.accessToken, created.token)
@@ -417,14 +413,14 @@ test('an invite expires after 48 hours and an existing member can accept', async
   try {
     const ada = await auth.users.signup(signupInput())
     const sam = await auth.users.signup(signupInput('sam@example.com'))
-    const invite = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'sam@example.com' })
+    const invite = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'sam@example.com' })
     const accepted = await auth.tenants.acceptInvite(sam.accessToken, invite.token)
     assert.equal(accepted.tenant.id, ada.tenantId)
     assert.equal(accepted.role, 'member')
     const reused = await rejected(auth.tenants.acceptInvite(sam.accessToken, invite.token))
     assert.equal(reused.code, 'INVITE_INVALID')
 
-    const expiring = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'late@example.com' })
+    const expiring = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'late@example.com' })
     time.advance(HOUR + 1000)
     const access = await auth.sessions.refresh(ada.refreshToken)
     assert.equal(access.role, 'owner')
@@ -442,7 +438,7 @@ test('invite-only signup redeems a password invite and rejects a missing token',
   let locked
   try {
     const ada = await owner.users.signup(signupInput())
-    const invite = await owner.tenants.invite(ada.accessToken, ada.tenantId, { email: 'grace@example.com' })
+    const invite = await owner.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'grace@example.com' })
     await owner.close()
     locked = open({ storage: { databaseUrl }, signupMode: 'inviteOnly' })
     const missing = await rejected(locked.users.signup(signupInput('grace@example.com')))
@@ -474,7 +470,7 @@ test('toPayvoraAuthenticate maps the tenant and leaves platform admin separate',
     isOwner: true,
     isAdmin: false,
   })
-  assert.throws(() => toPayvoraAuthenticate({ user, tenantId: '  ', role: 'owner' }), (error) => error.code === 'INVALID_INPUT')
+  assert.throws(() => toPayvoraAuthenticate({ user, tenantId: '  ', role: 'owner' }), (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_INPUT')
   assert.deepEqual(toPayvoraAuthenticate({ user, tenantId: 'tenant-1', role: null, isFounder: true }), {
     accountId: 'tenant-1',
     isOwner: true,
@@ -483,7 +479,7 @@ test('toPayvoraAuthenticate maps the tenant and leaves platform admin separate',
 })
 
 test('invite email match ignores case, and a later login does not keep the invite tenant', async () => {
-  const created = []
+  const created: string[] = []
   const auth = open({
     hooks: {
       onTenantCreated: (tenant) => {
@@ -493,24 +489,24 @@ test('invite email match ignores case, and a later login does not keep the invit
   })
   try {
     const ada = await auth.users.signup(signupInput())
-    const invite = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'Grace@Example.com' })
+    const invite = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'Grace@Example.com' })
     const grace = await auth.users.signup(signupInput('grace@example.com', { inviteToken: invite.token }))
     assert.equal(grace.tenantId, ada.tenantId)
     assert.equal(grace.role, 'member')
     const listed = await auth.tenants.list(grace.accessToken)
     const personal = listed.tenants.find((tenant) => tenant.id !== ada.tenantId)
-    assert.equal(personal.isFounder, true)
-    assert.equal(created.includes(personal.id), true)
+    assert.equal(defined(personal).isFounder, true)
+    assert.equal(created.includes(defined(personal).id), true)
     const login = await auth.users.login({ email: 'grace@example.com', password: PASSWORD })
-    assert.equal(login.tenantId, personal.id)
+    assert.equal(login.tenantId, defined(personal).id)
     assert.equal(login.role, 'owner')
     assert.notEqual(login.tenantId, ada.tenantId)
 
     const bob = await auth.users.signup(signupInput('bob@example.com'))
-    const pending = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'Sam@Example.com' })
+    const pending = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'Sam@Example.com' })
     const mismatch = await rejected(auth.tenants.acceptInvite(bob.accessToken, pending.token))
     assert.equal(mismatch.code, 'INVITE_EMAIL_MISMATCH')
-    const page = await auth.tenants.members(ada.accessToken, ada.tenantId)
+    const page = await auth.tenants.members(ada.accessToken, present(ada.tenantId))
     assert.equal(page.invites.some((item) => item.email === 'sam@example.com' && item.status === 'pending'), true)
     const sam = await auth.users.signup(signupInput('SAM@example.com', { inviteToken: pending.token }))
     assert.equal(sam.tenantId, ada.tenantId)
@@ -522,7 +518,7 @@ test('invite email match ignores case, and a later login does not keep the invit
 
 test('email OTP signup creates a personal tenant', async () => {
   const mailer = createFakeMailer()
-  const created = []
+  const created: string[] = []
   const auth = open({
     features: ['tenancy', 'email-otp'],
     loginMethods: ['email_otp'],
@@ -536,7 +532,7 @@ test('email OTP signup creates a personal tenant', async () => {
   })
   try {
     await auth.emailOtp.request('ada@example.com')
-    const code = mailer.messages.at(-1).data.token
+    const code = defined(mailer.messages.at(-1)).data.token
     const session = await auth.emailOtp.verify({ email: 'ada@example.com', code, acceptedTermsAndPrivacy: true })
     assert.equal(session.role, 'owner')
     assert.equal(session.tenantId, created[0])
@@ -567,8 +563,7 @@ test('resolveActiveTenant can clear the session tenant or fall back when the pic
 })
 
 test('onInviteAccepted can setRole before acceptInvite resolves', { timeout: 8_000 }, async () => {
-  let auth
-  auth = open({
+  const auth = open({
     hooks: {
       async onInviteAccepted(input) {
         const member = await auth.sessions.create({ userId: input.userId })
@@ -589,11 +584,11 @@ test('onInviteAccepted can setRole before acceptInvite resolves', { timeout: 8_0
   try {
     const ada = await auth.users.signup(signupInput('ada@example.com'))
     const bea = await auth.users.signup(signupInput('bea@example.com'))
-    const invite = await auth.tenants.invite(ada.accessToken, ada.tenantId, { email: 'bea@example.com' })
+    const invite = await auth.tenants.invite(ada.accessToken, present(ada.tenantId), { email: 'bea@example.com' })
     const accepted = await auth.tenants.acceptInvite(bea.accessToken, invite.token)
     assert.equal(accepted.role, 'owner')
     assert.equal(accepted.tenant.id, ada.tenantId)
-    const stored = await auth.tenants.get(bea.accessToken, ada.tenantId)
+    const stored = await auth.tenants.get(bea.accessToken, present(ada.tenantId))
     assert.equal(stored.role, 'owner')
   } finally {
     await auth.close()

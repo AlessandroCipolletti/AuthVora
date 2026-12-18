@@ -4,87 +4,87 @@
     {
       "id": "core",
       "status": "tested",
-      "tests": ["identity.test.js"]
+      "tests": ["identity.test.ts"]
     },
     {
       "id": "email-verification",
       "status": "tested",
-      "tests": ["email-verification.test.js"]
+      "tests": ["email-verification.test.ts"]
     },
     {
       "id": "password-reset",
       "status": "tested",
-      "tests": ["password-reset.test.js"]
+      "tests": ["password-reset.test.ts"]
     },
     {
       "id": "oauth-google",
       "status": "tested",
-      "tests": ["oauth.test.js"]
+      "tests": ["oauth.test.ts"]
     },
     {
       "id": "oauth-facebook",
       "status": "tested",
-      "tests": ["oauth.test.js"]
+      "tests": ["oauth.test.ts"]
     },
     {
       "id": "oauth-github",
       "status": "tested",
-      "tests": ["oauth.test.js"]
+      "tests": ["oauth.test.ts"]
     },
     {
       "id": "oauth-apple",
       "status": "tested",
-      "tests": ["oauth.test.js"]
+      "tests": ["oauth.test.ts"]
     },
     {
       "id": "passkeys",
       "status": "tested",
-      "tests": ["passkeys.test.js"]
+      "tests": ["passkeys.test.ts"]
     },
     {
       "id": "totp",
       "status": "tested",
-      "tests": ["totp.test.js"]
+      "tests": ["totp.test.ts"]
     },
     {
       "id": "email-otp",
       "status": "tested",
-      "tests": ["email-otp.test.js"]
+      "tests": ["email-otp.test.ts"]
     },
     {
       "id": "tenancy",
       "status": "tested",
-      "tests": ["tenancy.test.js"]
+      "tests": ["tenancy.test.ts"]
     },
     {
       "id": "tenant-api-keys",
       "status": "tested",
-      "tests": ["lifecycle.test.js"]
+      "tests": ["lifecycle.test.ts"]
     },
     {
       "id": "account-lifecycle",
       "status": "tested",
-      "tests": ["lifecycle.test.js"]
+      "tests": ["lifecycle.test.ts"]
     },
     {
       "id": "admin-users",
       "status": "tested",
-      "tests": ["lifecycle.test.js"]
+      "tests": ["lifecycle.test.ts"]
     },
     {
       "id": "login-abuse-protection",
       "status": "tested",
-      "tests": ["abuse.test.js"]
+      "tests": ["abuse.test.ts"]
     },
     {
       "id": "mcp-oauth",
       "status": "tested",
-      "tests": ["mcp.test.js"]
+      "tests": ["mcp.test.ts"]
     },
     {
       "id": "webhooks",
       "status": "tested",
-      "tests": ["webhooks.test.js"]
+      "tests": ["webhooks.test.ts"]
     }
   ]
 }

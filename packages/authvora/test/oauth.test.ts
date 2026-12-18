@@ -6,8 +6,9 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createAuthvoraHandler } from 'authvora/http'
-import { createAuthvora } from 'authvora/server'
+import { createAuthvora, AuthvoraError, type AuthvoraConfigInput, type AuthvoraEvent, type OAuthSettingsInput } from 'authvora/server'
 import { createFakeOAuth } from 'authvora/testing'
+import { type AuthHandler, present, defined } from './support.ts'
 
 for (const key of Object.keys(process.env)) {
   if (/^AUTHVORA_(GOOGLE|FACEBOOK|GITHUB|APPLE|OAUTH|TOTP|WEBAUTHN|EMAIL_OTP|PUBLIC|LOG|MCP)_/.test(key)) delete process.env[key]
@@ -36,13 +37,13 @@ function clock() {
   let current = Date.now()
   return {
     now: () => new Date(current),
-    advance(ms) {
+    advance(ms: number) {
       current += ms
     },
   }
 }
 
-function clients(extra = {}) {
+function clients(extra: Partial<OAuthSettingsInput> = {}): OAuthSettingsInput {
   return {
     returnUrls: [RETURN_URL],
     google: {
@@ -72,8 +73,8 @@ function clients(extra = {}) {
   }
 }
 
-function open(overrides = {}) {
-  const events = []
+function open(overrides: Partial<AuthvoraConfigInput> = {}) {
+  const events: AuthvoraEvent[] = []
   const auth = createAuthvora({
     storage: { databaseUrl: 'sqlite::memory:' },
     autoMigrate: true,
@@ -86,35 +87,37 @@ function open(overrides = {}) {
     authMode: 'bearer',
     requireAcceptedTerms: true,
     oauth: {},
-    hooks: { onEvent: (event) => events.push(event) },
+    hooks: { onEvent: (event) => {
+        events.push(event)
+      } },
     ...overrides,
-  })
+  } as AuthvoraConfigInput)
   return { auth, events, handler: createAuthvoraHandler({ authvora: auth }) }
 }
 
-function claimsOf(token) {
+function claimsOf(token: string) {
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString())
 }
 
-async function bodyOf(response) {
+async function bodyOf(response: Response) {
   return response.json()
 }
 
-async function authorize(handler, provider, query = '', headers = {}) {
+async function authorize(handler: AuthHandler, provider: string, query = '', headers: Record<string, string> = {}) {
   return handler(new Request(`http://127.0.0.1/v1/oauth/${provider}/authorize${query}`, { headers }))
 }
 
-function startedFrom(response) {
+function startedFrom(response: Response): { url: URL; state: string } {
   assert.equal(response.status, 302)
   const location = response.headers.get('location')
-  assert.equal(typeof location, 'string')
+  if (typeof location !== 'string') assert.fail('expected a redirect')
   const url = new URL(location)
   const state = url.searchParams.get('state')
-  assert.equal(typeof state, 'string')
+  if (typeof state !== 'string') assert.fail('expected oauth state')
   return { url, state }
 }
 
-async function callbackGet(handler, provider, state, extra = '') {
+async function callbackGet(handler: AuthHandler, provider: string, state: string, extra = '') {
   return handler(
     new Request(
       `http://127.0.0.1/v1/oauth/${provider}/callback?code=auth-code&state=${encodeURIComponent(state)}${extra}`,
@@ -122,7 +125,7 @@ async function callbackGet(handler, provider, state, extra = '') {
   )
 }
 
-async function exchange(handler, provider, code, headers = {}) {
+async function exchange(handler: AuthHandler, provider: string, code: string, headers: Record<string, string> = {}) {
   return handler(
     new Request(`http://127.0.0.1/v1/oauth/${provider}/exchange`, {
       method: 'POST',
@@ -132,7 +135,7 @@ async function exchange(handler, provider, code, headers = {}) {
   )
 }
 
-async function loginJson(handler, provider, query = '') {
+async function loginJson(handler: AuthHandler, provider: string, query = '') {
   const started = startedFrom(await authorize(handler, provider, query))
   const callback = await callbackGet(handler, provider, started.state)
   assert.equal(callback.status, 200)
@@ -238,14 +241,14 @@ test('google login stores provider and subject and does not retarget email', asy
     assert.equal(typeof started.url.searchParams.get('nonce'), 'string')
     const callback = await callbackGet(handler, 'google', started.state)
     assert.equal(callback.status, 302)
-    const back = new URL(callback.headers.get('location'))
+    const back = new URL(present(callback.headers.get('location')))
     assert.equal(`${back.origin}${back.pathname}`, RETURN_URL)
     assert.equal(back.searchParams.get('state'), started.state)
     assert.equal(back.searchParams.get('accessToken'), null)
     assert.equal(back.searchParams.get('refreshToken'), null)
     const code = back.searchParams.get('code')
     assert.equal(typeof code, 'string')
-    const sessionResponse = await exchange(handler, 'google', code)
+    const sessionResponse = await exchange(handler, 'google', present(code))
     assert.equal(sessionResponse.status, 200)
     const session = await bodyOf(sessionResponse)
     assert.equal(session.user.email, 'ada@example.com')
@@ -275,10 +278,10 @@ test('google login stores provider and subject and does not retarget email', asy
     try {
       const user = db.prepare('SELECT email FROM authvora_users').get()
       const identity = db.prepare('SELECT provider, subject, email FROM authvora_oauth_identities').get()
-      assert.equal(user.email, 'ada@example.com')
-      assert.equal(identity.provider, 'google')
-      assert.equal(identity.subject, 'google-sub-1')
-      assert.equal(identity.email, 'other@example.com')
+      assert.equal(defined(user).email, 'ada@example.com')
+      assert.equal(defined(identity).provider, 'google')
+      assert.equal(defined(identity).subject, 'google-sub-1')
+      assert.equal(defined(identity).email, 'other@example.com')
     } finally {
       db.close()
       rmSync(dir, { recursive: true, force: true })
@@ -327,7 +330,7 @@ test('oauth rejects collisions, bad redirects, replay, and a disabled method', a
     const legal = startedFrom(await authorize(handler, 'google', `?returnUrl=${encodeURIComponent(RETURN_URL)}`))
     const legalResponse = await callbackGet(handler, 'google', legal.state)
     assert.equal(legalResponse.status, 302)
-    const legalUrl = new URL(legalResponse.headers.get('location'))
+    const legalUrl = new URL(present(legalResponse.headers.get('location')))
     assert.equal(`${legalUrl.origin}${legalUrl.pathname}`, RETURN_URL)
     assert.equal(legalUrl.searchParams.get('error'), 'LEGAL_ACCEPTANCE_REQUIRED')
     assert.equal(legalUrl.searchParams.get('state'), legal.state)
@@ -465,11 +468,11 @@ test('oauth rejects bad state, redirect mismatch, and a replayed exchange', asyn
       `&redirect_uri=${encodeURIComponent('https://evil.example/cb')}`,
     )
     assert.equal(echoedResponse.status, 302)
-    const echoedUrl = new URL(echoedResponse.headers.get('location'))
+    const echoedUrl = new URL(present(echoedResponse.headers.get('location')))
     assert.equal(`${echoedUrl.origin}${echoedUrl.pathname}`, RETURN_URL)
     assert.equal(echoedUrl.searchParams.get('error'), 'OAUTH_REDIRECT_MISMATCH')
     assert.equal(echoedUrl.searchParams.get('code'), null)
-    assert.equal(echoedResponse.headers.get('location').includes('evil.example'), false)
+    assert.equal(present(echoedResponse.headers.get('location')).includes('evil.example'), false)
 
     const started = startedFrom(await authorize(handler, 'google', '?acceptedTermsAndPrivacy=true'))
     const callback = await callbackGet(
@@ -896,7 +899,10 @@ test('a failed provider request is OAUTH_PROVIDER_UNAVAILABLE', async () => {
     loginMethods: ['google'],
     oauth: clients({
       transport: {
-        bindAuthorization: (binding) => fake.transport.bindAuthorization(binding),
+        bindAuthorization: (binding) => {
+          assert.ok(fake.transport.bindAuthorization)
+          return fake.transport.bindAuthorization(binding)
+        },
         fetch: async () => new Response('upstream', { status: 503 }),
       },
     }),
@@ -933,8 +939,8 @@ test('oauth migrations, doctor, and production config stay closed', async () => 
     assert.deepEqual(migrated.changed, ['core', 'oauth-google', 'oauth-facebook', 'oauth-github', 'oauth-apple'])
     for (const id of ['oauth-google', 'oauth-facebook', 'oauth-github', 'oauth-apple']) {
       const row = migrated.features.find((feature) => feature.feature === id)
-      assert.equal(row.version, 1)
-      assert.equal(row.applied, true)
+      assert.equal(defined(row).version, 1)
+      assert.equal(defined(row).applied, true)
     }
     const again = await pending.auth.migrate()
     assert.deepEqual(again.changed, [])
@@ -1007,7 +1013,7 @@ test('oauth migrations, doctor, and production config stay closed', async () => 
         loginMethods: ['password'],
         oauth: { transport: { async fetch() { return new Response('no') } } },
       }),
-    (error) => error.code === 'INVALID_CONFIG' && /transport/i.test(error.message),
+    (error: unknown) => error instanceof AuthvoraError && error.code === 'INVALID_CONFIG' && /transport/i.test(error.message),
   )
 
   const fake = createFakeOAuth()

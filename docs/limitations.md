@@ -23,7 +23,7 @@ Decisions: [ADR 0009](../adr/0009-no-ui-no-hosted-control-plane.md), [ADR 0002](
 
 These stay true in v1. Do not close them by weakening another control. Full model: [ADR 0021](../adr/0021-threat-model.md).
 
-- **Enumeration.** Generic login, reset, and OTP responses reduce account oracles. Timing can still hint that an email exists.
+- **Enumeration.** Generic login, reset, and OTP responses reduce account oracles. Timing can still hint that an email exists. Unknown-email login still runs bcrypt. See [performance](performance.md).
 - **HS256.** The host must protect `AUTHVORA_JWT_SECRET`. A leaked secret forges tokens until it is rotated and sessions are revoked.
 - **CAPTCHA is optional.** Without `captchaVerify`, bots can call public endpoints until database abuse limits trip.
 - **Passkey configuration.** WebAuthn is only as strict as `AUTHVORA_WEBAUTHN_RP_ID` and `AUTHVORA_WEBAUTHN_ORIGIN`. Production startup fails when they disagree. Doctor warns when it has to derive a missing value. A consistent pair that is still wrong for the real site is a host misconfiguration.

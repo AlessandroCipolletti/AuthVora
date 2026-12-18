@@ -11,7 +11,7 @@ The public contract is [ADR 0010](../adr/0010-stability-semver.md). The package 
 - The capability manifest schema
 - Tables created by `authvora migrate` (forward-only, additive in a minor, safe to rerun)
 
-Semantic versioning does not cover `src/` internals, human-readable log text, or unsupported ids (`oauth-discord`, `email-change`, `saml-sso`).
+Semantic versioning does not cover `src/` internals, human-readable log text, unsupported ids (`oauth-discord`, `email-change`, `saml-sso`), or the timings in [performance](performance.md). Those numbers are measurements, not a semver guarantee.
 
 A deprecated export, route, flag, or field keeps working for at least one minor release. `authvora doctor` warns. Removal waits for the next major.
 

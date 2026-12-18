@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "pnpm --filter ./packages/authvora build",
-    "typecheck": "pnpm --filter ./packages/authvora build && tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json --noEmit",
+    "typecheck": "pnpm --filter ./packages/authvora build && tsc -p tsconfig.json --noEmit && tsc -p packages/authvora/tsconfig.test.json --noEmit && tsc -p examples/tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "pnpm --filter ./packages/authvora test",
     "check:branding": "node scripts/check-branding.js",
@@ -19,6 +19,7 @@
     "release": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/release.ts",
     "release:dry": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/release.ts --dry-run",
     "recipes": "node scripts/recipes.mjs",
+    "bench": "pnpm --filter ./packages/authvora build && node --experimental-strip-types --disable-warning=ExperimentalWarning packages/authvora/bench/hot-paths.ts",
     "authvora": "node packages/authvora/bin/authvora.js",
     "prepare": "husky"
   },

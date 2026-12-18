@@ -88,7 +88,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && cp ../../README.md ./README.md && cp ../../LICENSE ./LICENSE && cp ../../llms.txt ./llms.txt && cp ../../authvora.integration.json ./authvora.integration.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && node --test --test-reporter=spec test/*.test.js"
+    "test": "tsc -p tsconfig.json && tsc -p tsconfig.test.json --noEmit && node --experimental-strip-types --disable-warning=ExperimentalWarning --test --test-reporter=spec test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
