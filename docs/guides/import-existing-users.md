@@ -25,11 +25,11 @@ Enable `tenancy` before tenants and members. Enable one `oauth-*` feature before
 | Terms time | `termsAcceptedAt` | `terms_accepted_at` |
 | Verified time | `emailVerifiedAt` | `email_verified_at` |
 | Disabled, deleted, blocked, admin | `disabled`, `deletedAt`, `blacklisted`, `isAdmin` | matching columns |
-| bcrypt hash | `passwords[].passwordHash` or `passwordHash` | `authvora_user_passwords.password_hash` |
+| bcrypt or Argon2id hash | `passwords[].passwordHash` or `passwordHash` | `authvora_user_passwords.password_hash` |
 | Current hash | `passwords[].active: true` | `active = 1` |
 | Provider account | `oauthIdentities[].provider` and `subject` | `authvora_oauth_identities` |
 
-Do not export a plaintext password. AuthVora will not hash it. Do not export a session, refresh token, access token, verification token, or reset token. The file is rejected.
+Do not export a plaintext password. AuthVora will not hash it. A bcrypt (`$2a$`, `$2b$`, `$2y$`) or Argon2id (`$argon2id$`) string is stored as given. Do not export a session, refresh token, access token, verification token, or reset token. The file is rejected.
 
 ```json
 {

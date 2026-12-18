@@ -11,12 +11,12 @@ Single-file reference for coding agents integrating `authvora` (TypeScript/Node.
 
 ## Integration steps
 
-1. **Install**: `pnpm add authvora`. Optional drivers: `pg`, `mysql2`, `better-sqlite3`.
+1. **Install**: `pnpm add authvora`. Optional drivers: `pg`, `mysql2`, `better-sqlite3`. Optional `@node-rs/argon2` when password hashes are Argon2id.
 2. **Scaffold**: `authvora inspect`, then `authvora init --dry-run`, then `authvora init --apply`.
 3. **Migrate**: `AUTHVORA_DATABASE_URL=... authvora migrate`. Importing the package does not migrate. `autoMigrate` defaults to false.
 4. **Mount**: `createAuthvora` from `authvora/server` and `createAuthvoraHandler` from `authvora/http`. Browser hosts use `authMode: 'cookie'` and `X-Authvora-CSRF`. API clients use `bearer`.
 5. **Verify**: `authvora doctor --json` before production. Replace the sample JWT secret. It is weak. `GET /v1/health` is the public subset: `{ ok, checks }`, with no config or secrets.
-6. **Existing rows**: `authvora import users|tenants|members --file`. Preserve ids and bcrypt hashes. Do not import sessions.
+6. **Existing rows**: `authvora import users|tenants|members --file`. Preserve ids and bcrypt or Argon2id hashes. Do not import sessions.
 
 ## Key APIs
 
@@ -48,7 +48,7 @@ The repository README is the feature catalog (enablement, routes, methods, stop 
 - **`login-abuse-protection`**. Enable it for production. Database counters, 10 failures / 15 minutes. `trustProxy` defaults to false. Locked login is `ACCOUNT_TEMPORARILY_LOCKED`. Locked OTP or TOTP verify is `RATE_LIMITED`.
 - **`mcp-oauth`**. Authorization server for a CLI or MCP client. PKCE S256. Access tokens are not browser sessions. Product gate: `beforeMcpAuthorizeContinue`. Helpers: `authvora/mcp`.
 - **`webhooks`**. Signed database outbox. `AUTHVORA_WEBHOOK_ENCRYPTION_KEY`. Verify with `verifyWebhookSignature`. Drain with `authvora webhooks deliver`. HTTP admin routes require `isAdmin`. Redis is not required.
-- **Import**. `authvora import users|tenants|members --file` after migrate. Preserves ids and bcrypt hashes. Does not import sessions, plaintext passwords, or token secrets.
+- **Import**. `authvora import users|tenants|members --file` after migrate. Preserves ids and bcrypt or Argon2id hashes. Does not import sessions, plaintext passwords, or token secrets.
 
 Unsupported: `oauth-discord`, `email-change`, `saml-sso`, login UI, a hosted control plane, billing, and a file pipeline.
 

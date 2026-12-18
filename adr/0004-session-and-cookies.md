@@ -19,7 +19,7 @@ Sessions are the credential AuthVora issues after a primary factor (and after a 
 7. Reject login and token verify for disabled, deleted, or blacklisted accounts (`ACCOUNT_DISABLED` or `SESSION_REVOKED` as appropriate).
 8. Cookie defaults when the handler sets cookies: **HttpOnly**, **Secure** when the request is HTTPS, **SameSite=Lax**. `SameSite=Strict` is a documented option. Cookie names and parent domain are configurable.
 9. Auth mode is `bearer`, `cookie`, or `both`. CSRF rules are [ADR 0012](0012-csrf-and-auth-modes.md). Do not tell hosts to put access tokens in `localStorage` when cookie mode is in use.
-10. Password hashes are **bcrypt**. Default cost is **12** (configurable, never below 12 outside tests). Keep the active row plus a configurable history (default last 5 inactive). Argon2id is a future hasher, not the v1 import path, so existing bcrypt hashes import unchanged.
+10. Password hashes default to **bcrypt**. Default cost is **12** (configurable, never below 12 outside tests). Keep the active row plus a configurable history (default last 5 inactive). Existing bcrypt hashes import unchanged. Argon2id is an opt-in algorithm in [ADR 0024](0024-password-hash-algorithms.md), not a replacement.
 11. Password policy is enforced on the server. Default: minimum 8 characters, one lowercase letter, and either one uppercase letter or one digit. The host may replace the policy in config. Client-only checks are not the control.
 12. Doctor rejects a short or low-entropy `AUTHVORA_JWT_SECRET` outside test mode.
 

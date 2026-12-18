@@ -89,8 +89,12 @@ Config on `createAuthvora` wins over the environment.
 | `accessTtlSeconds` | `AUTHVORA_ACCESS_TTL_SECONDS` | 3600 |
 | `refreshTtlSeconds` | `AUTHVORA_REFRESH_TTL_SECONDS` | 604800 |
 | `bcryptCost` | `AUTHVORA_BCRYPT_COST` | 12, and at least 12 outside test |
+| `passwordHash` | `AUTHVORA_PASSWORD_HASH` | `bcrypt`. `argon2id` needs optional `@node-rs/argon2` |
+| `argon2.memoryKib` | — | 19456 outside test (19 MiB). Test mode defaults to 32 |
+| `argon2.timeCost` | — | 2 outside test. Test mode defaults to 1 |
+| `argon2.parallelism` | — | 1 |
 | `passwordHistoryLimit` | `AUTHVORA_PASSWORD_HISTORY_LIMIT` | 5 |
-| `passwordPolicy` | — | minimum 8 characters, one lowercase letter, and one uppercase letter or digit, maximum 72 bytes. A custom policy cannot exceed 72 bytes |
+| `passwordPolicy` | — | minimum 8 characters, one lowercase letter, and one uppercase letter or digit. Maximum 72 bytes for bcrypt and 256 bytes for Argon2id. A custom policy cannot exceed that ceiling |
 | `cookies.accessName` | `AUTHVORA_COOKIE_ACCESS_NAME` | `authvora_access` |
 | `cookies.refreshName` | `AUTHVORA_COOKIE_REFRESH_NAME` | `authvora_refresh` |
 | `cookies.domain` | `AUTHVORA_COOKIE_DOMAIN` | unset |
@@ -120,7 +124,7 @@ Config on `createAuthvora` wins over the environment.
 | `webhooks.autoDeliver` | — | false. In-process poller. No env key |
 | `webhooks.pollIntervalMs` | — | 5000. Range 200–300000. No env key |
 
-The refresh TTL must be longer than the access TTL. Password hashes are bcrypt. The database stores SHA-256 hashes of tokens, not the JWTs.
+The refresh TTL must be longer than the access TTL. New password hashes follow `passwordHash` (default bcrypt). The database stores SHA-256 hashes of tokens, not the JWTs.
 
 ## CLI
 

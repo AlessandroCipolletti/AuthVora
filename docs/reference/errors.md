@@ -5,7 +5,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | Code | HTTP | When |
 | --- | --- | --- |
 | `INVALID_INPUT` | 400 | Malformed signup, profile, or JSON body |
-| `PASSWORD_TOO_WEAK` | 400 | Signup or `changePassword` failed the server password policy. `details.missing` lists `minLength`, `maxLength` (more than 72 bytes), `lowercase`, `uppercaseOrDigit`, or `policy` |
+| `PASSWORD_TOO_WEAK` | 400 | Signup or `changePassword` failed the server password policy. `details.missing` lists `minLength`, `maxLength` (more than 72 bytes for bcrypt, or 256 for Argon2id), `lowercase`, `uppercaseOrDigit`, or `policy` |
 | `LEGAL_ACCEPTANCE_REQUIRED` | 400 | `requireAcceptedTerms` is true and `acceptedTermsAndPrivacy` is not true |
 | `EMAIL_IN_USE` | 409 | Signup email is already registered. Comparison is case-insensitive. An unverified active address refreshes verification mail instead when that feature is on, verification is not skipped, and the password matches |
 | `INVALID_CREDENTIALS` | 401 | Login email or password is wrong, including a disabled account with the wrong password, before an abuse lock. `changePassword` uses this code when the current password is wrong. Login uses one message for unknown email and wrong password |
@@ -21,7 +21,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `JWT_SECRET_MISSING` | 500 | Secret required to mint or read a token |
 | `JWT_SECRET_WEAK` | 500 | Secret is short, low-entropy, or a known placeholder outside test mode |
 | `MIGRATIONS_PENDING` | 503 | Identity method used before `migrate` |
-| `INVALID_CONFIG` | 500 | Auth mode, TTL, bcrypt cost, or cookie settings are invalid. bcrypt cost below 12 is invalid outside test mode |
+| `INVALID_CONFIG` | 500 | Auth mode, TTL, bcrypt cost, password hash, or cookie settings are invalid. bcrypt cost below 12, and Argon2id below 19 MiB or time 2, are invalid outside test mode |
 | `NOT_FOUND` | 404 | HTTP path is not mounted, or the session id is not one the caller can revoke |
 | `INVALID_API_KEY` | 401 | Tenant API key is missing, malformed, or does not match the stored hash |
 | `ADMIN_REQUIRED` | 403 | The caller is signed in and `isAdmin` is false |
@@ -75,6 +75,6 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `UNSUPPORTED_FEATURE` | 400 | The id is `oauth-discord`, `email-change`, or `saml-sso` |
 | `FEATURE_DEPENDENCY_MISSING` | 400 | A selected feature requires another feature that is off. `tenant-api-keys` requires `tenancy` |
 
-Import uses codes that already exist. `INVALID_INPUT` is a bad file, a session field, a plaintext password, a non-bcrypt hash, or an OAuth row without a subject. `EMAIL_IN_USE` means that email belongs to a different id. `OAUTH_IDENTITY_IN_USE` means that provider subject belongs to another user. `FEATURE_DISABLED` means tenants, members, or OAuth identities need a feature that is off. `MIGRATIONS_PENDING` means `authvora migrate` has not created the tables. `TENANT_NOT_FOUND` means a membership names an unknown tenant. Import does not add error codes.
+Import uses codes that already exist. `INVALID_INPUT` is a bad file, a session field, a plaintext password, a hash that is not bcrypt or Argon2id, or an OAuth row without a subject. `EMAIL_IN_USE` means that email belongs to a different id. `OAUTH_IDENTITY_IN_USE` means that provider subject belongs to another user. `FEATURE_DISABLED` means tenants, members, or OAuth identities need a feature that is off. `MIGRATIONS_PENDING` means `authvora migrate` has not created the tables. `TENANT_NOT_FOUND` means a membership names an unknown tenant. Import does not add error codes.
 
 `authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.

@@ -4,7 +4,7 @@
 
 | Code | Cause | What to do |
 | --- | --- | --- |
-| `INVALID_CONFIG` | A config value or `AUTHVORA_*` variable was rejected at startup | Read the message. Production rejects console mail, skipped verification, webhook loopback, a bcrypt cost under 12, and an OAuth transport override |
+| `INVALID_CONFIG` | A config value or `AUTHVORA_*` variable was rejected at startup | Read the message. Production rejects console mail, skipped verification, webhook loopback, a bcrypt cost under 12, Argon2id below 19 MiB or time 2, a missing `@node-rs/argon2` when that algorithm is selected, and an OAuth transport override |
 | `UNKNOWN_FEATURE` | The id is not in the registry | `authvora features list` |
 | `UNSUPPORTED_FEATURE` | `oauth-discord`, `email-change`, or `saml-sso` | Leave it off. Those are not v1 features |
 | `FEATURE_DEPENDENCY_MISSING` | `tenant-api-keys` without `tenancy` | `authvora features enable tenant-api-keys --plan` includes `tenancy` |

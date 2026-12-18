@@ -15,7 +15,6 @@ Decisions: [ADR 0009](../adr/0009-no-ui-no-hosted-control-plane.md), [ADR 0002](
 - **File pipeline.** Uploads, processing, and delivery are Filevora. AuthVora does not import Filevora.
 - **Redis.** Not required. OAuth state, one-time codes, abuse counters, and the webhook outbox use the host database.
 - **Asymmetric JWT.** Access and refresh tokens are HS256. See residual risks below.
-- **Argon2id passwords.** v1 hashes and imports bcrypt so existing hashes keep working. Other algorithms are rejected. Plaintext passwords are not hashed on import.
 - **Session import.** Legacy sessions, refresh tokens, and access tokens are not imported. Users sign in again. A dual-read window is a host choice. AuthVora does not read the legacy cookie.
 - **Bundled CAPTCHA.** Optional host hook `captchaVerify` only.
 
@@ -24,6 +23,7 @@ Decisions: [ADR 0009](../adr/0009-no-ui-no-hosted-control-plane.md), [ADR 0002](
 These stay true in v1. Do not close them by weakening another control. Full model: [ADR 0021](../adr/0021-threat-model.md).
 
 - **Enumeration.** Generic login, reset, and OTP responses reduce account oracles. Timing can still hint that an email exists. Unknown-email login still runs bcrypt. See [performance](performance.md).
+- **Password hash upgrade.** bcrypt remains the default. A stored hash changes only on a later successful login, and only when the selected algorithm or the Argon2id memory or time is higher and the password fits that algorithm. A longer Argon2id password keeps its hash if the setting returns to bcrypt. Plaintext passwords are not hashed on import.
 - **HS256.** The host must protect `AUTHVORA_JWT_SECRET`. A leaked secret forges tokens until it is rotated and sessions are revoked.
 - **CAPTCHA is optional.** Without `captchaVerify`, bots can call public endpoints until database abuse limits trip.
 - **Passkey configuration.** WebAuthn is only as strict as `AUTHVORA_WEBAUTHN_RP_ID` and `AUTHVORA_WEBAUTHN_ORIGIN`. Production startup fails when they disagree. Doctor warns when it has to derive a missing value. A consistent pair that is still wrong for the real site is a host misconfiguration.

@@ -120,10 +120,12 @@ test('import fixtures preserve ids and bcrypt hashes and do not create sessions'
       assert.equal(session.user.email, 'ada.imported@example.com')
       assert.equal(session.user.firstName, 'Ada')
       assert.equal(typeof session.user.emailVerifiedAt, 'string')
-      for (const name of ['sessions.json', 'argon2.json', 'email-only.json', 'plaintext.json']) {
+      for (const name of ['sessions.json', 'argon2i.json', 'email-only.json', 'plaintext.json']) {
         const error = await auth.import.users(body(name)).then(() => undefined, (caught) => caught)
         assert.equal(error.code, 'INVALID_INPUT', name)
       }
+      const argon2 = await auth.import.users(body('argon2.json'))
+      assert.deepEqual(argon2, { kind: 'users', read: 1, created: 1, updated: 0 })
       const emailOnly = await auth.import.users(body('email-only.json')).then(() => undefined, (caught) => caught)
       assert.match(emailOnly.message, /provider and subject/)
     } finally {
@@ -132,9 +134,11 @@ test('import fixtures preserve ids and bcrypt hashes and do not create sessions'
 
     const after = new DatabaseSync(databaseUrl.slice('sqlite:'.length))
     try {
-      assert.equal(count(after, 'SELECT COUNT(*) AS n FROM authvora_users'), 3)
+      assert.equal(count(after, 'SELECT COUNT(*) AS n FROM authvora_users'), 4)
       assert.equal(count(after, 'SELECT COUNT(*) AS n FROM authvora_sessions'), 1)
       assert.equal(count(after, 'SELECT COUNT(*) AS n FROM authvora_user_passwords WHERE user_id = ?', [ADA]), 2)
+      const imported = after.prepare('SELECT password_hash FROM authvora_user_passwords WHERE user_id = ?').get('99999999-9999-4999-8999-999999999999') as { password_hash: string }
+      assert.equal(imported.password_hash, '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$RXhhbXBsZUhhc2hWYWx1ZQ')
     } finally {
       after.close()
     }

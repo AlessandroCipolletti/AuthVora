@@ -21,7 +21,7 @@ Production secret handling for operators is summarized in [docs/agents/security.
 | JWT signing secret | `AUTHVORA_JWT_SECRET` | Host-held, high entropy, doctor-checked, never logged |
 | Access and refresh tokens | Wire and HttpOnly cookies | Ids-only HS256 claims. Database stores hashes only |
 | Session rows | `authvora_sessions`, `authvora_session_accesses` | Revocable. Rotation on refresh |
-| Passwords | `authvora_user_passwords` | bcrypt cost ≥ 12. Server-side policy |
+| Passwords | `authvora_user_passwords` | bcrypt cost ≥ 12 by default. Optional Argon2id ([ADR 0024](0024-password-hash-algorithms.md)). Server-side policy |
 | Email OTP | `authvora_email_login_otps` | 6 digits, 5 minutes, hash only, single use |
 | TOTP secret | `authvora_totp_secrets` | Encrypted or peppered with `AUTHVORA_TOTP_PEPPER` |
 | Recovery codes | `authvora_totp_recovery_codes` | Hash only, single use |
@@ -58,7 +58,7 @@ A compromised host process or a stolen `AUTHVORA_JWT_SECRET` is outside the libr
 4. Reject disabled, deleted, and blacklisted accounts.
 5. Lean JWT claims. Reload user and membership on verify.
 6. Doctor rejects a weak `AUTHVORA_JWT_SECRET` outside test mode.
-7. bcrypt cost default 12. Argon2id is not required for v1 import.
+7. bcrypt cost default 12. Argon2id is optional ([ADR 0024](0024-password-hash-algorithms.md)). Import accepts either stored prefix and does not rehash.
 8. Password policy on the server.
 9. Constant-time compares for API keys, OTP hashes, recovery codes, and token hashes.
 10. Never log the JWT secret, reset or verification tokens, OTP codes, TOTP secrets, API keys, refresh tokens, or webhook secrets. `redactConfig` and `redactValue` cover doctor, inspect, and logs.
@@ -85,7 +85,7 @@ A compromised host process or a stolen `AUTHVORA_JWT_SECRET` is outside the libr
 - Without `captchaVerify`, bots can hit public endpoints until abuse limits trip.
 - Passkey strength depends on a correct RP id and origin. Production startup fails when those two values disagree. A pair that agrees and is still wrong for the real site is a host misconfiguration AuthVora cannot detect from outside ([ADR 0016](0016-passkeys.md)).
 - A host that copies bearer tokens into JavaScript-accessible storage accepts XSS theft. Browser hosts should use cookie mode. The library default stays bearer so non-browser clients do not depend on cookies.
-- bcrypt, not Argon2id, is the v1 password hash so existing hashes import. Cost 12 is the floor.
+- bcrypt remains the default password hash so existing hashes import. Cost 12 is the bcrypt floor. Argon2id is opt-in ([ADR 0024](0024-password-hash-algorithms.md)). A stored hash is upgraded only on a later successful login.
 
 ## Consequences
 

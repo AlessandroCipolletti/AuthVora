@@ -11,7 +11,7 @@ Hosts that already have users and tenants cannot adopt AuthVora if every row get
 ## Decision
 
 1. `authvora import users|tenants|members` (JSON or NDJSON) upserts rows and **preserves caller-supplied UUIDs** for users, tenants, and memberships.
-2. Password hashes import as bcrypt (`active` flag preserved). AuthVora does not rehash on import. Argon2id hashes are not a v1 import format.
+2. Password hashes import as bcrypt or Argon2id (`active` flag preserved). AuthVora does not rehash on import and does not accept plaintext. See [ADR 0024](0024-password-hash-algorithms.md).
 3. OAuth identities import as `(provider, subject)` plus an email snapshot. Email-only identity rows are rejected.
 4. **Do not import sessions**, access tokens, refresh tokens, or legacy cookies. After cutover the host forces a new login. That is a clean break onto HttpOnly cookies and hash storage.
 5. Import is idempotent on unique email and on unique `(tenantId, userId)` for memberships.

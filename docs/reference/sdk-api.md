@@ -28,7 +28,7 @@ Returns the user, including disabled users, or `null`.
 
 ### `users.changePassword(input)`
 
-`input`: `userId`, `currentPassword`, `newPassword`. Replaces the active bcrypt hash, keeps the configured inactive history, and revokes every session for that user.
+`input`: `userId`, `currentPassword`, `newPassword`. Replaces the active password hash, keeps the configured inactive history, and revokes every session for that user. The new hash uses the selected algorithm.
 
 ### `users.disable(userId, context?)`, `users.blacklist(userId, context?)`, `users.softDelete(userId, context?)`, `users.hardDelete(userId, context?)`, `users.exportGdpr(userId)`
 
@@ -184,7 +184,7 @@ Passing `webhooks` replaces `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` and `AUTHVORA_WEBH
 
 Present on every instance. `import.users(input)`, `import.tenants(input)`, and `import.members(input)` upsert JSON records. `input` is an array, one object, or `{ users }`, `{ tenants }`, or `{ members }`. The result is `{ kind, read, created, updated }`.
 
-Users preserve `id` and bcrypt `passwordHash` values. Emails are trimmed and lowercased. OAuth rows need `provider` and `subject`. Tenants and members throw `FEATURE_DISABLED` until `tenancy` is enabled. OAuth identities throw `FEATURE_DISABLED` until an oauth feature is enabled. A missing migration throws `MIGRATIONS_PENDING`. Sessions, plaintext passwords, and token fields throw `INVALID_INPUT` and write nothing for that call. The same file run twice reports `created: 0`. Import does not send mail or emit events. See [Import](../agents/import.md).
+Users preserve `id` and bcrypt or Argon2id `passwordHash` values. Import does not rehash. Emails are trimmed and lowercased. OAuth rows need `provider` and `subject`. Tenants and members throw `FEATURE_DISABLED` until `tenancy` is enabled. OAuth identities throw `FEATURE_DISABLED` until an oauth feature is enabled. A missing migration throws `MIGRATIONS_PENDING`. Sessions, plaintext passwords, and token fields throw `INVALID_INPUT` and write nothing for that call. The same file run twice reports `created: 0`. Import does not send mail or emit events. See [Import](../agents/import.md).
 
 ## `migrate()`, `migrationStatus()`, `doctor()`, `close()`
 

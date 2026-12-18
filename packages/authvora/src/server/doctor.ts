@@ -2,6 +2,7 @@ import { redactConfig, jwtSecretProblem, type ResolvedConfig } from '../config.j
 import { sanitizeDbError } from '../errors.js'
 import { CORE_FEATURE } from '../features/registry.js'
 import { factorConfigChecks } from '../factors/checks.js'
+import { ARGON2_PACKAGE, ARGON2_PRODUCTION_FLOOR, loadArgon2 } from '../identity/password.js'
 import { oauthConfigChecks } from '../oauth/checks.js'
 import { readMigrationStatus, readTableNames, baselineSql, expectedBaselineVersion } from '../storage/migrations.js'
 import { listCreatedTables } from '../storage/schema.js'
@@ -24,6 +25,33 @@ export interface DoctorReport {
   sqliteImplementation: 'better-sqlite3' | 'node:sqlite' | null
   warnings: string[]
   config: Record<string, unknown> | null
+}
+
+async function argon2DoctorCheck(config: ResolvedConfig): Promise<DoctorCheck> {
+  const belowFloor = config.argon2.memoryKib < ARGON2_PRODUCTION_FLOOR.memoryKib
+    || config.argon2.timeCost < ARGON2_PRODUCTION_FLOOR.timeCost
+    || config.argon2.parallelism < ARGON2_PRODUCTION_FLOOR.parallelism
+  if (!belowFloor) {
+    try {
+      await loadArgon2()
+      return { id: 'password-hash', ok: true, severity: 'error', code: 'PASSWORD_HASH_OK', detail: 'Argon2id is available.' }
+    } catch {
+      return {
+        id: 'password-hash',
+        ok: false,
+        severity: 'error',
+        code: 'PASSWORD_HASH_UNAVAILABLE',
+        detail: `Optional package "${ARGON2_PACKAGE}" is not installed.`,
+      }
+    }
+  }
+  return {
+    id: 'password-hash',
+    ok: false,
+    severity: 'error',
+    code: 'PASSWORD_HASH_UNAVAILABLE',
+    detail: 'Argon2id memory must be at least 19 MiB and time at least 2.',
+  }
 }
 
 function mailAdapterChecks(config: ResolvedConfig): DoctorCheck[] {
@@ -205,6 +233,10 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
         detail: problem === 'missing' ? 'AUTHVORA_JWT_SECRET is not set.' : 'AUTHVORA_JWT_SECRET is too short or too easy to guess.',
       })
     }
+  }
+
+  if (config.passwordHash === 'argon2id' && config.mode === 'production') {
+    checks.push(await argon2DoctorCheck(config))
   }
 
   return finish(checks, {

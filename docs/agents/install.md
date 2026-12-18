@@ -22,7 +22,7 @@ Imports:
 - `authvora/manifest`
 - `authvora/mcp`
 
-Set `AUTHVORA_DATABASE_URL` to `sqlite:`, `postgres:` / `postgresql:`, or `mysql:` / `mariadb:`. Optional drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite`. `authvora migrate` creates `authvora_*` tables. Importing the package does not migrate.
+Set `AUTHVORA_DATABASE_URL` to `sqlite:`, `postgres:` / `postgresql:`, or `mysql:` / `mariadb:`. Optional drivers are `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite`. Install `@node-rs/argon2` when `AUTHVORA_PASSWORD_HASH` is `argon2id`. `authvora migrate` creates `authvora_*` tables. Importing the package does not migrate.
 
 Payvora and Filevora are separate packages. A host may install both. See [coexistence with Payvora](coexistence-payvora.md) and [coexistence with Filevora](coexistence-filevora.md).
 

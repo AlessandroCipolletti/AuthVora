@@ -3,7 +3,7 @@ import { AuthAttemptGuard, rateLimited } from '../abuse/guard.js'
 import type { ResolvedConfig } from '../config.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
 import { hashToken, hashesEqual } from '../identity/jwt.js'
-import { passwordsMatch } from '../identity/password.js'
+import { passwordsMatch, type PasswordHashOptions } from '../identity/password.js'
 import { IdentityRepository } from '../identity/repository.js'
 import type { IdentityService } from '../identity/service.js'
 import type { AuthvoraEvent, AuthvoraUser, IssuedSession, RequestContext } from '../identity/types.js'
@@ -249,7 +249,7 @@ export class TotpService {
     if (provided !== 1) throw new AuthvoraError('INVALID_INPUT', 'Password, authenticator code, or recovery code is required.')
     if (password) {
       const hash = await this.users.activePasswordHash(user.id)
-      const matches = await passwordsMatch(password, hash, this.config.bcryptCost)
+      const matches = await passwordsMatch(password, hash, passwordHashOptions(this.config))
       if (!hash || !matches) throw new AuthvoraError('INVALID_CREDENTIALS', 'Current password is incorrect.')
       return
     }
@@ -294,6 +294,14 @@ export class TotpService {
   async #flush(events: AuthvoraEvent[]): Promise<void> {
     if (!this.config.hooks.onEvent) return
     for (const event of events) await this.config.hooks.onEvent(event)
+  }
+}
+
+function passwordHashOptions(config: ResolvedConfig): PasswordHashOptions {
+  return {
+    algorithm: config.passwordHash,
+    bcryptCost: config.bcryptCost,
+    argon2: config.argon2,
   }
 }
 

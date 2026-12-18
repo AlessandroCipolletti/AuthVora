@@ -29,7 +29,7 @@ Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control 
 - [Login abuse](docs/agents/login-abuse.md) — database counters for login, reset, and one-time codes
 - [MCP OAuth](docs/agents/mcp.md) — CLI and MCP authorization server, PKCE, rotating refresh
 - [Webhooks](docs/agents/webhooks.md) — signed database outbox, no Redis
-- [Import](docs/agents/import.md) — preserve ids and bcrypt hashes; do not import sessions
+- [Import](docs/agents/import.md) — preserve ids and bcrypt or Argon2id hashes; do not import sessions
 - [Import guide](docs/guides/import-existing-users.md) — generic column map
 - [Auth modes](docs/agents/auth-modes.md) — bearer, cookie, and both; CSRF header
 - [Limitations](docs/limitations.md) — non-goals and residual security risks
@@ -86,3 +86,4 @@ Decisions below are accepted. Code that contradicts them needs a new ADR.
 - [0021 Threat model](adr/0021-threat-model.md) — assets, attackers, controls, residual risks; secure defaults win
 - [0022 Apple token email](adr/0022-apple-token-email.md) — identity-token email only; form JSON is the name
 - [0023 Invite allowance](adr/0023-invite-allowance.md) — `canInviteMembers` distinguishes a new invite from accepting a pending one
+- [0024 Password hash algorithms](adr/0024-password-hash-algorithms.md) — bcrypt stays the default; Argon2id is opt-in and verified by prefix

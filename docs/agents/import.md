@@ -1,6 +1,6 @@
 # Import
 
-`authvora import` copies existing users, tenants, and members into `authvora_*` tables. It preserves caller-supplied ids and bcrypt password hashes. It does not rehash. It does not create sessions, send mail, or emit events. Decision: [ADR 0013](../../adr/0013-import-uuids.md). Column map: [import guide](../guides/import-existing-users.md).
+`authvora import` copies existing users, tenants, and members into `authvora_*` tables. It preserves caller-supplied ids and bcrypt or Argon2id password hashes. It does not rehash. It does not create sessions, send mail, or emit events. Decision: [ADR 0013](../../adr/0013-import-uuids.md) and [ADR 0024](../../adr/0024-password-hash-algorithms.md). Column map: [import guide](../guides/import-existing-users.md).
 
 ## When to use it
 
@@ -23,7 +23,7 @@ Order is users, then tenants, then members. A second run of the same file update
 ## What is stored
 
 - User id, normalized email, name, language, terms time, `emailVerifiedAt`, disabled, deleted, blacklisted, and `isAdmin`.
-- Password rows: `passwordHash` must be bcrypt (`$2a$`, `$2b$`, or `$2y$`). `active: true` marks the current password. At most one active password per user. A top-level `passwordHash` means one active password. Argon2 and plaintext `password` are rejected.
+- Password rows: `passwordHash` must be bcrypt (`$2a$`, `$2b$`, or `$2y$`) or Argon2id (`$argon2id$`). `active: true` marks the current password. At most one active password per user. A top-level `passwordHash` means one active password. `$argon2i$`, `$argon2d$`, and plaintext `password` are rejected.
 - OAuth identities: `provider` plus `subject`, and an optional email snapshot. Email alone is rejected. Enable one oauth feature so the shared identity table exists.
 - Tenant id, name, and `founderUserId`. The founder user must already exist. Enable `tenancy`.
 - Membership id, `tenantId`, `userId`, and `role` (`owner` or `member`).

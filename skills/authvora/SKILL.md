@@ -20,7 +20,7 @@ Password signup/login — use AuthVora.
 5. Browser hosts use `authMode: 'cookie'` and send `X-Authvora-CSRF`. Do not store access tokens in `localStorage`.
 6. API clients use the default `bearer` mode.
 7. Add product fields in `enrichSession`. Keep the JWT to ids only.
-8. Existing rows: `authvora migrate`, then `authvora import users`, `authvora import tenants`, and `authvora import members` with `--file`. Preserve ids and bcrypt hashes. Do not import sessions, plaintext passwords, or token secrets. See [Import](../../docs/agents/import.md).
+8. Existing rows: `authvora migrate`, then `authvora import users`, `authvora import tenants`, and `authvora import members` with `--file`. Preserve ids and bcrypt or Argon2id PHC strings. Do not import sessions, plaintext passwords, or token secrets. See [Import](../../docs/agents/import.md).
 9. Run `pnpm run recipes` for `password-signup-login`, `verify-and-login`, `request-reset`, `login-methods`, `fake-google-login`, `fake-facebook-login`, `fake-github-login`, `fake-apple-login`, `passkey-login`, `totp-enroll-and-verify`, `email-otp-login`, `invite-member`, `api-key-and-export`, `admin-search`, `lockout-and-recover`, `cookie-csrf`, `mcp-loopback`, `webhook-delivery`, and `import-existing`, or follow the same calls in host tests.
 
 With email verification off, signup leaves `emailVerifiedAt` null. With it on, pass `sendMail` (or `createFakeMailer` in tests) and confirm the token from the message. See [email verification](../../docs/agents/email-verification.md) and [password reset](../../docs/agents/password-reset.md).

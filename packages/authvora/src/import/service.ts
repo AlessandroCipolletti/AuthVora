@@ -4,6 +4,7 @@ import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
 import type { AuthvoraStore } from '../storage/store.js'
 import { readTableNames } from '../storage/migrations.js'
 import { cleanRole, cleanTenantName, normalizeEmail, requireId } from '../tenancy/text.js'
+import { isAcceptablePasswordHash } from '../identity/password.js'
 import { isOAuthProviderId, type OAuthProviderId } from '../oauth/types.js'
 
 export interface ImportReport {
@@ -93,10 +94,8 @@ const FORBIDDEN = new Set([
   'secret',
 ])
 
-const BCRYPT_HASH = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/
-
 /**
- * Upserts users, tenants, and memberships. Preserves caller ids and bcrypt hashes.
+ * Upserts users, tenants, and memberships. Preserves caller ids and password hashes.
  * Does not create sessions, send mail, or emit events.
  */
 export class ImportService {
@@ -457,8 +456,8 @@ function parsePasswords(record: Record<string, unknown>): ParsedPassword[] {
 }
 
 function parsePassword(record: Record<string, unknown>, index: number): ParsedPassword {
-  if (typeof record.passwordHash !== 'string' || !BCRYPT_HASH.test(record.passwordHash)) {
-    throw new AuthvoraError('INVALID_INPUT', 'Password hashes must be bcrypt. AuthVora does not rehash on import.', { index })
+  if (typeof record.passwordHash !== 'string' || !isAcceptablePasswordHash(record.passwordHash)) {
+    throw new AuthvoraError('INVALID_INPUT', 'Password hashes must be bcrypt or Argon2id. AuthVora does not rehash on import.', { index })
   }
   return {
     id: record.id === undefined ? null : requireId(record.id, 'Password id'),

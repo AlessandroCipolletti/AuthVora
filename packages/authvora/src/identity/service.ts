@@ -5,7 +5,7 @@ import { emailVerificationStatus } from '../email/lockout.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
 import { deliverMail } from '../mail/deliver.js'
 import { hashToken, hashesEqual, readToken, signToken, type TokenClaims } from './jwt.js'
-import { evaluatePassword, hashPassword, passwordTooLong, passwordsMatch } from './password.js'
+import { ARGON2_MAX_BYTES, evaluatePassword, hashPassword, maxPasswordBytes, needsRehash, passwordTooLong, passwordsMatch, type PasswordHashOptions } from './password.js'
 import { IdentityRepository, type PasswordResetRecord } from './repository.js'
 import type { AuthvoraStore } from '../storage/store.js'
 import { beginMfaChallenge, type MfaChallenge } from '../totp/gate.js'
@@ -91,7 +91,8 @@ export class IdentityService {
     if (!email) throw new AuthvoraError('INVALID_INPUT', 'Email is invalid.')
     const password = typeof input?.password === 'string' ? input.password : ''
     if (typeof input?.password !== 'string') throw new AuthvoraError('INVALID_INPUT', 'Password is required.')
-    const policy = evaluatePassword(password, this.config.passwordPolicy)
+    const passwordOptions = passwordHashOptions(this.config)
+    const policy = evaluatePassword(password, this.config.passwordPolicy, maxPasswordBytes(passwordOptions.algorithm))
     if (!policy.valid) {
       throw new AuthvoraError('PASSWORD_TOO_WEAK', 'Password does not meet the policy.', { missing: policy.missing })
     }
@@ -131,7 +132,7 @@ export class IdentityService {
         const existing = await this.repo.findUserByEmail(email)
         if (existing) {
           const stored = await this.repo.activePasswordHash(existing.id)
-          const matches = await passwordsMatch(password, stored, this.config.bcryptCost)
+          const matches = await passwordsMatch(password, stored, passwordOptions)
           if (stagedInvite || !this.#canRefreshUnverified(existing)) {
             throw new AuthvoraError('EMAIL_IN_USE', 'An account with that email already exists.')
           }
@@ -170,7 +171,7 @@ export class IdentityService {
           verificationSentAt: verification.sentAt,
           createdAt: iso,
         })
-        const passwordHash = await hashPassword(password, this.config.bcryptCost)
+        const passwordHash = await hashPassword(password, passwordOptions)
         await this.repo.insertActivePassword(user.id, randomUUID(), passwordHash, iso, this.config.passwordHistoryLimit)
         const created = this.#event('user.created', user.id, iso, { email: user.email })
         await this.repo.audit(created, context)
@@ -210,14 +211,15 @@ export class IdentityService {
     const email = normalizeEmail(input?.email)
     const password = typeof input?.password === 'string' ? input.password : ''
     await this.abuse.captcha('login', context, email)
-    if (!email || typeof input?.password !== 'string' || password.length === 0 || passwordTooLong(password)) {
-      await passwordsMatch(password, undefined, this.config.bcryptCost)
+    const passwordOptions = passwordHashOptions(this.config)
+    if (!email || typeof input?.password !== 'string' || password.length === 0 || passwordTooLong(password, ARGON2_MAX_BYTES)) {
+      await passwordsMatch(password, undefined, passwordOptions)
       throw new AuthvoraError('INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE)
     }
     const blocked = await this.abuse.blocked('login', email, context.ip)
     const user = await this.repo.findUserByEmail(email)
     const passwordHash = user ? await this.repo.activePasswordHash(user.id) : undefined
-    const matches = await passwordsMatch(password, passwordHash, this.config.bcryptCost)
+    const matches = await passwordsMatch(password, passwordHash, passwordOptions)
     if (blocked.locked) throw accountLocked(blocked)
     if (!user || !passwordHash || !matches) {
       const failed = await this.abuse.record('login', email, context.ip)
@@ -230,6 +232,10 @@ export class IdentityService {
     try {
       await this.repo.transaction(async () => {
         await this.abuse.clear('login', email)
+        if (passwordHash && needsRehash(passwordHash, passwordOptions, password)) {
+          const upgraded = await hashPassword(password, passwordOptions)
+          await this.repo.insertActivePassword(user.id, randomUUID(), upgraded, this.config.now().toISOString(), this.config.passwordHistoryLimit)
+        }
         const issued = await this.#issueOrChallenge(user, context, ['password'], secret, events)
         outcome.session = issued.session
         outcome.challenge = issued.challenge
@@ -276,16 +282,17 @@ export class IdentityService {
     if (typeof input.currentPassword !== 'string' || typeof input.newPassword !== 'string') {
       throw new AuthvoraError('INVALID_INPUT', 'Password is required.')
     }
-    const policy = evaluatePassword(input.newPassword, this.config.passwordPolicy)
+    const passwordOptions = passwordHashOptions(this.config)
+    const policy = evaluatePassword(input.newPassword, this.config.passwordPolicy, maxPasswordBytes(passwordOptions.algorithm))
     if (!policy.valid) {
       throw new AuthvoraError('PASSWORD_TOO_WEAK', 'Password does not meet the policy.', { missing: policy.missing })
     }
     const user = await this.repo.findUserById(input.userId)
     const passwordHash = user ? await this.repo.activePasswordHash(user.id) : undefined
-    const matches = await passwordsMatch(input.currentPassword, passwordHash, this.config.bcryptCost)
+    const matches = await passwordsMatch(input.currentPassword, passwordHash, passwordOptions)
     if (!user || !passwordHash || !matches) throw new AuthvoraError('INVALID_CREDENTIALS', 'Current password is incorrect.')
     if (!accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
-    const nextHash = await hashPassword(input.newPassword, this.config.bcryptCost)
+    const nextHash = await hashPassword(input.newPassword, passwordOptions)
     const iso = this.config.now().toISOString()
     const events: AuthvoraEvent[] = []
     try {
@@ -554,11 +561,12 @@ export class IdentityService {
     const tokenHash = hashToken(raw)
     const found = usableReset(await this.repo.findPasswordReset(tokenHash), tokenHash, iso)
     if (!found) throw new AuthvoraError('INVALID_RESET_TOKEN', 'Password reset link is invalid or expired.')
-    const policy = evaluatePassword(input.password, this.config.passwordPolicy)
+    const passwordOptions = passwordHashOptions(this.config)
+    const policy = evaluatePassword(input.password, this.config.passwordPolicy, maxPasswordBytes(passwordOptions.algorithm))
     if (!policy.valid) {
       throw new AuthvoraError('PASSWORD_TOO_WEAK', 'Password does not meet the policy.', { missing: policy.missing })
     }
-    const nextHash = await hashPassword(input.password, this.config.bcryptCost)
+    const nextHash = await hashPassword(input.password, passwordOptions)
     const events: AuthvoraEvent[] = []
     try {
       await this.repo.transaction(async () => {
@@ -1029,6 +1037,14 @@ function optionalLanguage(value: unknown): string | null {
     throw new AuthvoraError('INVALID_INPUT', 'preferredLanguage must be a language tag.')
   }
   return value
+}
+
+function passwordHashOptions(config: ResolvedConfig): PasswordHashOptions {
+  return {
+    algorithm: config.passwordHash,
+    bcryptCost: config.bcryptCost,
+    argon2: config.argon2,
+  }
 }
 
 function parseProfilePatch(input: UpdateProfileInput): {

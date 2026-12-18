@@ -45,7 +45,7 @@ Importing the package does not migrate. autoMigrate defaults to false.
 features enable --plan lists tables, routes, and the AUTHVORA_FEATURES line. --apply migrates.
 features disable does not drop tables. --apply is rejected. Remove the id from AUTHVORA_FEATURES after the plan says blocked is false.
 authvora webhooks deliver sends due signed deliveries. It needs the webhooks feature and AUTHVORA_WEBHOOK_ENCRYPTION_KEY.
-authvora import upserts users, tenants, or members and preserves ids and bcrypt hashes. It does not migrate, and it does not import sessions. Run authvora migrate first. Tenants and members need the tenancy feature. OAuth identities need an oauth feature.
+authvora import upserts users, tenants, or members and preserves ids and bcrypt or Argon2id hashes. It does not migrate, and it does not import sessions. Run authvora migrate first. Tenants and members need the tenancy feature. OAuth identities need an oauth feature.
 inspect reports the package manager, framework, and whether payvora or filevora is installed. It does not print secret values.
 doctor JSON redacts database passwords, the JWT secret, the TOTP pepper, OAuth client secrets, and the webhook encryption key.
 The JWT sample written by init is a weak secret. Replace it before doctor can succeed in production.

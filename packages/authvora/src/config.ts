@@ -1,6 +1,12 @@
 import { AuthvoraError } from './errors.js'
 import { resolveConfiguredFeatures } from './features/configured.js'
-import type { PasswordPolicy } from './identity/password.js'
+import {
+  ARGON2_PRODUCTION_FLOOR,
+  ARGON2_TEST_DEFAULT,
+  type Argon2Settings,
+  type PasswordHashAlgorithm,
+  type PasswordPolicy,
+} from './identity/password.js'
 import type { AuthvoraHooks } from './identity/types.js'
 import { publicOAuthConfig, resolveOAuthSettings } from './oauth/settings.js'
 import type { OAuthSettingsInput, ResolvedOAuthSettings } from './oauth/types.js'
@@ -82,6 +88,13 @@ export interface AuthvoraConfigInput {
   refreshTtlSeconds?: number
   bcryptCost?: number
   passwordHistoryLimit?: number
+  /** `bcrypt` is the default. `argon2id` applies to new hashes. Verification follows the stored prefix. */
+  passwordHash?: 'bcrypt' | 'argon2id'
+  argon2?: {
+    memoryKib?: number
+    timeCost?: number
+    parallelism?: number
+  }
   passwordPolicy?: PasswordPolicy
   cookies?: {
     accessName?: string
@@ -155,6 +168,8 @@ export interface ResolvedConfig {
   refreshTtlSeconds: number
   bcryptCost: number
   passwordHistoryLimit: number
+  passwordHash: PasswordHashAlgorithm
+  argon2: Argon2Settings
   passwordPolicy?: PasswordPolicy
   cookies: CookieSettings
   hooks: AuthvoraHooks
@@ -268,6 +283,10 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     accessTtlSeconds: config.accessTtlSeconds,
     refreshTtlSeconds: config.refreshTtlSeconds,
     bcryptCost: config.bcryptCost,
+    passwordHash: config.passwordHash,
+    argon2MemoryKib: config.argon2.memoryKib,
+    argon2TimeCost: config.argon2.timeCost,
+    argon2Parallelism: config.argon2.parallelism,
     passwordHistoryLimit: config.passwordHistoryLimit,
     cookieAccessName: config.cookies.accessName,
     cookieRefreshName: config.cookies.refreshName,
@@ -410,6 +429,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     refreshTtlSeconds,
     bcryptCost,
     passwordHistoryLimit: resolveInt(input.passwordHistoryLimit, env.AUTHVORA_PASSWORD_HISTORY_LIMIT, 5, 0, 20, 'password history limit'),
+    ...resolvePasswordHash(input, env, mode),
     passwordPolicy: input.passwordPolicy,
     cookies,
     hooks,
@@ -516,6 +536,30 @@ function resolveBool(input: boolean | undefined, envValue: string | undefined, f
   if (envValue.trim() === 'true') return true
   if (envValue.trim() === 'false') return false
   throw new AuthvoraError('INVALID_CONFIG', `${label} must be true or false.`)
+}
+
+function resolvePasswordHash(
+  input: AuthvoraConfigInput,
+  env: NodeJS.ProcessEnv,
+  mode: AuthvoraMode,
+): { passwordHash: PasswordHashAlgorithm; argon2: Argon2Settings } {
+  const raw = input.passwordHash !== undefined ? input.passwordHash : env.AUTHVORA_PASSWORD_HASH?.trim()
+  const passwordHash = raw === undefined || raw === '' ? 'bcrypt' : raw
+  if (passwordHash !== 'bcrypt' && passwordHash !== 'argon2id') {
+    throw new AuthvoraError('INVALID_CONFIG', 'passwordHash must be bcrypt or argon2id.')
+  }
+  const defaults = mode === 'test' ? ARGON2_TEST_DEFAULT : ARGON2_PRODUCTION_FLOOR
+  const argon2: Argon2Settings = {
+    memoryKib: resolveInt(input.argon2?.memoryKib, undefined, defaults.memoryKib, 8, 1_048_576, 'Argon2 memory'),
+    timeCost: resolveInt(input.argon2?.timeCost, undefined, defaults.timeCost, 1, 100, 'Argon2 time'),
+    parallelism: resolveInt(input.argon2?.parallelism, undefined, defaults.parallelism, 1, 16, 'Argon2 parallelism'),
+  }
+  if (mode !== 'test' && passwordHash === 'argon2id') {
+    if (argon2.memoryKib < ARGON2_PRODUCTION_FLOOR.memoryKib || argon2.timeCost < ARGON2_PRODUCTION_FLOOR.timeCost || argon2.parallelism < ARGON2_PRODUCTION_FLOOR.parallelism) {
+      throw new AuthvoraError('INVALID_CONFIG', 'Argon2id memory must be at least 19 MiB and time at least 2 outside test mode.')
+    }
+  }
+  return { passwordHash, argon2 }
 }
 
 function resolveInt(input: number | undefined, envValue: string | undefined, fallback: number, min: number, max: number, label: string): number {

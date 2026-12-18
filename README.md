@@ -18,7 +18,7 @@ pnpm add authvora
 
 `npm install authvora` installs the same package. The CLI is `authvora` after install. `authvora --help` lists the commands.
 
-Optional database drivers: `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded.
+Optional database drivers: `better-sqlite3`, `pg`, and `mysql2`. SQLite falls back to `node:sqlite` when `better-sqlite3` cannot be loaded. `@node-rs/argon2` is required only when new hashes use Argon2id or a stored hash is Argon2id.
 
 ### Local ports
 
@@ -84,7 +84,7 @@ try {
 }
 ```
 
-`createTestContext()` enables `core` only and lists `password`. `emailVerifiedAt` stays null because email verification is off. The password needs 8 characters, one lowercase letter, and one uppercase letter or digit, and must fit in 72 bytes.
+`createTestContext()` enables `core` only and lists `password`. `emailVerifiedAt` stays null because email verification is off. The password needs 8 characters, one lowercase letter, and one uppercase letter or digit, and must fit in 72 bytes under the default bcrypt hash. Argon2id allows 256 bytes.
 
 ### Production mount
 
@@ -149,7 +149,7 @@ Each feature below is `tested`: an allowlisted test, an agent page, and a recipe
 
 Always on. `authvora migrate` creates the core tables. Password signup and login issue an HS256 access token (default 1 hour) and a rotating refresh token (default 7 days). The JWT carries `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, and optional `tid`. Email, role, and profile stay in the database. Verify loads the user, so a disabled account fails before the token expires.
 
-`requireAcceptedTerms` defaults to true, so signup sends `acceptedTermsAndPrivacy: true`. Unknown email and wrong password both return `INVALID_CREDENTIALS`. A correct password on a disabled, deleted, or blacklisted user returns `ACCOUNT_DISABLED`. Refresh rotates the refresh token. Presenting a rotated refresh token revokes that session. `users.changePassword` checks the current password, keeps a history (default 5), and revokes every session.
+`requireAcceptedTerms` defaults to true, so signup sends `acceptedTermsAndPrivacy: true`. Unknown email and wrong password both return `INVALID_CREDENTIALS`. A correct password on a disabled, deleted, or blacklisted user returns `ACCOUNT_DISABLED`. Refresh rotates the refresh token. Presenting a rotated refresh token revokes that session. `users.changePassword` checks the current password, keeps a history (default 5), and revokes every session. New hashes are bcrypt. `passwordHash: 'argon2id'` (or `AUTHVORA_PASSWORD_HASH`) selects Argon2id for new hashes and needs the optional `@node-rs/argon2` package. Verification follows the stored prefix, including after the setting changes. A bcrypt check still stops at 72 bytes. Argon2id stops at 256. A successful login upgrades a hash that is not the selected algorithm, or an Argon2id hash below the configured memory or time, when the password fits that algorithm. A longer Argon2id password still logs in after the setting returns to bcrypt, and the stored hash stays Argon2id.
 
 `GET /v1/sessions` lists the caller's sessions. `DELETE /v1/sessions/:id` revokes one owned session. `DELETE /v1/sessions` revokes the others. `?all=true` includes the current session.
 
@@ -319,13 +319,13 @@ Routes: `GET` and `POST /v1/webhooks/endpoints`, `PATCH` and `DELETE /v1/webhook
 
 ### Import
 
-`authvora import` is not a feature id and not an HTTP route. Run it after `migrate`. `import users`, `import tenants`, and `import members` upsert JSON or NDJSON and preserve ids and bcrypt hashes. The same file twice reports `created: 0`. Sessions, plaintext passwords, and token secrets throw `INVALID_INPUT` and write nothing for that call. Import does not send mail and does not emit events. Tenants and members need `tenancy`. OAuth identity rows need an oauth feature.
+`authvora import` is not a feature id and not an HTTP route. Run it after `migrate`. `import users`, `import tenants`, and `import members` upsert JSON or NDJSON and preserve ids and bcrypt or Argon2id hashes. The same file twice reports `created: 0`. Sessions, plaintext passwords, and token secrets throw `INVALID_INPUT` and write nothing for that call. Import does not send mail and does not emit events. Tenants and members need `tenancy`. OAuth identity rows need an oauth feature.
 
 [Import](docs/agents/import.md) · [column map](docs/guides/import-existing-users.md) · recipe `import-existing`
 
 ### Unsupported in v1
 
-`oauth-discord`, `email-change`, and `saml-sso` are not rows a host can enable. Email is immutable after signup. There is no login UI, no hosted control plane, no billing, and no file pipeline. Passwords are bcrypt. Argon2id hashes are rejected on import. Access tokens are HS256. [docs/limitations.md](docs/limitations.md)
+`oauth-discord`, `email-change`, and `saml-sso` are not rows a host can enable. Email is immutable after signup. There is no login UI, no hosted control plane, no billing, and no file pipeline. New passwords default to bcrypt. Argon2id is opt-in and is accepted on import. Access tokens are HS256. [docs/limitations.md](docs/limitations.md)
 
 ## Library methods
 
@@ -563,7 +563,7 @@ The CLI has no `sendMail` hook, so doctor warns `MAIL_ADAPTER_MISSING` when mail
 6. Pass `sendMail` when email verification, password reset, email OTP, or tenant invites need mail.
 7. Enable `login-abuse-protection` before production login.
 8. Run `authvora doctor --json` and read [docs/agents/production-checklist.md](docs/agents/production-checklist.md).
-9. Existing rows: `authvora import users`, then `tenants`, then `members`. Preserve ids and bcrypt hashes. Do not import sessions.
+9. Existing rows: `authvora import users`, then `tenants`, then `members`. Preserve ids and bcrypt or Argon2id hashes. Do not import sessions.
 
 ## For coding agents
 

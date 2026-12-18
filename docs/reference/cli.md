@@ -26,7 +26,7 @@ authvora inspect|init|doctor|manifest|features list|features enable|features dis
 | `features disable <id> --apply` | Rejected. Disable does not change the database and does not drop tables. Remove the id from `AUTHVORA_FEATURES` when `blocked` is false |
 | `migrate` | Apply one baseline per enabled feature, including core. Importing the package does not migrate |
 | `migrate status` | Report each feature baseline. Exit 0 when some are pending |
-| `import users --file <path>` | Upsert users from JSON or NDJSON. Preserves ids and bcrypt hashes. Does not migrate and does not create sessions. OAuth identities need an oauth feature |
+| `import users --file <path>` | Upsert users from JSON or NDJSON. Preserves ids and bcrypt or Argon2id hashes. Does not migrate and does not create sessions. OAuth identities need an oauth feature |
 | `import tenants --file <path>` | Upsert tenants. Requires `tenancy`. The founder user must already exist |
 | `import members --file <path>` | Upsert memberships on `(tenantId, userId)`. Requires `tenancy`. Run users and tenants first |
 | `webhooks deliver` | Send due signed deliveries. Requires `webhooks` and `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` |
