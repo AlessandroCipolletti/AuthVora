@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "package": "authvora",
-  "package_version": "1.0.0-rc.6",
+  "package_version": "1.0.0-rc.7",
   "needs_account": false,
   "hosted_control_plane": "unsupported",
   "billing": "unsupported",
