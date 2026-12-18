@@ -20,6 +20,8 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `RATE_LIMITED` | 429 | Email OTP verify or TOTP verify after the abuse lock is active, including a correct code. Same `retryAfterSeconds` and `Retry-After` behavior |
 | `JWT_SECRET_MISSING` | 500 | Secret required to mint or read a token |
 | `JWT_SECRET_WEAK` | 500 | Secret is short, low-entropy, or a known placeholder outside test mode |
+| `JWT_KEY_MISSING` | 500 | EdDSA is selected and `AUTHVORA_JWT_PRIVATE_KEY` is not set |
+| `JWT_KEY_INVALID` | 500 | EdDSA private key is not PKCS8 Ed25519, or a previous entry is not an Ed25519 public key |
 | `MIGRATIONS_PENDING` | 503 | Identity method used before `migrate` |
 | `INVALID_CONFIG` | 500 | Auth mode, TTL, bcrypt cost, password hash, or cookie settings are invalid. bcrypt cost below 12, and Argon2id below 19 MiB or time 2, are invalid outside test mode |
 | `NOT_FOUND` | 404 | HTTP path is not mounted, or the session id is not one the caller can revoke |
@@ -77,4 +79,4 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 
 Import uses codes that already exist. `INVALID_INPUT` is a bad file, a session field, a plaintext password, a hash that is not bcrypt or Argon2id, or an OAuth row without a subject. `EMAIL_IN_USE` means that email belongs to a different id. `OAUTH_IDENTITY_IN_USE` means that provider subject belongs to another user. `FEATURE_DISABLED` means tenants, members, or OAuth identities need a feature that is off. `MIGRATIONS_PENDING` means `authvora migrate` has not created the tables. `TENANT_NOT_FOUND` means a membership names an unknown tenant. Import does not add error codes.
 
-`authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the secret is weak or missing.
+`authvora doctor` uses `JWT_SECRET_WEAK` and `JWT_SECRET_MISSING` as check codes for HS256. EdDSA uses `JWT_KEY_MISSING` and `JWT_KEY_INVALID`. Production doctor fails. Development doctor warns and still exits 0. Issuing a token fails in both development and production when the active key is missing or unusable.

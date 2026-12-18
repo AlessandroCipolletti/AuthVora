@@ -147,15 +147,19 @@ Each feature below is `tested`: an allowlisted test, an agent page, and a recipe
 
 ### `core` — passwords and sessions
 
-Always on. `authvora migrate` creates the core tables. Password signup and login issue an HS256 access token (default 1 hour) and a rotating refresh token (default 7 days). The JWT carries `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, and optional `tid`. Email, role, and profile stay in the database. Verify loads the user, so a disabled account fails before the token expires.
+Always on. `authvora migrate` creates the core tables. Password signup and login issue an access token (default 1 hour) and a rotating refresh token (default 7 days). The JWT carries `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, and optional `tid`. Email, role, and profile stay in the database. Verify loads the user, so a disabled account fails before the token expires.
 
-`requireAcceptedTerms` defaults to true, so signup sends `acceptedTermsAndPrivacy: true`. Unknown email and wrong password both return `INVALID_CREDENTIALS`. A correct password on a disabled, deleted, or blacklisted user returns `ACCOUNT_DISABLED`. Refresh rotates the refresh token. Presenting a rotated refresh token revokes that session. `users.changePassword` checks the current password, keeps a history (default 5), and revokes every session. New hashes are bcrypt. `passwordHash: 'argon2id'` (or `AUTHVORA_PASSWORD_HASH`) selects Argon2id for new hashes and needs the optional `@node-rs/argon2` package. Verification follows the stored prefix, including after the setting changes. A bcrypt check still stops at 72 bytes. Argon2id stops at 256. A successful login upgrades a hash that is not the selected algorithm, or an Argon2id hash below the configured memory or time, when the password fits that algorithm. A longer Argon2id password still logs in after the setting returns to bcrypt, and the stored hash stays Argon2id.
+The default signing algorithm is HS256 with `AUTHVORA_JWT_SECRET`. `jwtAlg: 'EdDSA'` or `AUTHVORA_JWT_ALG` signs with the PKCS8 Ed25519 key in `AUTHVORA_JWT_PRIVATE_KEY`. Do not set both. Changing the algorithm rejects tokens from the other one. `GET /v1/jwks` returns the current public key and any previous public keys. A previous PEM that used an explicit id starts with `kid:<id>:`. HS256 returns `{ keys: [] }` and never returns the HMAC secret. Claims stay ids-only either way. `auth.jwks()` returns the same document.
+
+`requireAcceptedTerms` defaults to true, so signup sends `acceptedTermsAndPrivacy: true`. Unknown email and wrong password both return `INVALID_CREDENTIALS`. A correct password on a disabled, deleted, or blacklisted user returns `ACCOUNT_DISABLED`. Refresh rotates the refresh token. Presenting a rotated refresh token revokes that session. `users.changePassword` checks the current password, keeps a history (default 5), and revokes every session.
+
+New hashes are bcrypt. `passwordHash: 'argon2id'` or `AUTHVORA_PASSWORD_HASH` selects Argon2id for new hashes and needs the optional `@node-rs/argon2` package. Outside test mode the floor is 19 MiB of memory and time 2. Verification follows the stored prefix, including after the setting changes. A bcrypt check still stops at 72 bytes. Argon2id stops at 256. A successful login upgrades a hash that is not the selected algorithm, or an Argon2id hash below the configured memory or time, when the password fits that algorithm. A longer Argon2id password still logs in after the setting returns to bcrypt, and the stored hash stays Argon2id. This is not a feature id.
 
 `GET /v1/sessions` lists the caller's sessions. `DELETE /v1/sessions/:id` revokes one owned session. `DELETE /v1/sessions` revokes the others. `?all=true` includes the current session.
 
 Browser cookie names default to `authvora_access` and `authvora_refresh` (HttpOnly, `SameSite=Lax`). Cookie mode omits `accessToken` and `refreshToken` from JSON. Do not copy them into `localStorage`.
 
-[Host integration](docs/agents/host-integration.md) · [ADR 0004](adr/0004-session-and-cookies.md) · recipe `password-signup-login`
+[Host integration](docs/agents/host-integration.md) · [ADR 0004](adr/0004-session-and-cookies.md) · [ADR 0024](adr/0024-password-hash-algorithms.md) · [ADR 0025](adr/0025-jwt-signing-keys.md) · recipe `password-signup-login`
 
 ### `email-verification`
 
@@ -295,7 +299,7 @@ A lock returns `ACCOUNT_TEMPORARILY_LOCKED` on login and `RATE_LIMITED` on OTP o
 
 Enable `mcp-oauth`. This is the OAuth authorization server for a CLI or MCP client. AuthVora does not ship MCP tools. The host publishes protected-resource metadata that points at this issuer.
 
-PKCE S256 is required. `plain` is rejected. Public clients get `avc_` ids. Confidential clients get an `avs_` secret once. Authorization codes start with `avm_` and last 10 minutes. Access tokens are HS256 JWTs with `typ` `authvora_mcp_access` and a 15-minute lifetime. They are not browser sessions. `sessions.verifyAccess` rejects them. Refresh tokens start with `avr_`, last 30 days, and rotate. Presenting a rotated refresh token revokes the family (`MCP_GRANT_REUSED`).
+PKCE S256 is required. `plain` is rejected. Public clients get `avc_` ids. Confidential clients get an `avs_` secret once. Authorization codes start with `avm_` and last 10 minutes. Access tokens use the configured signing algorithm, with `typ` `authvora_mcp_access` and a 15-minute lifetime. They are not browser sessions. `sessions.verifyAccess` rejects them. Refresh tokens start with `avr_`, last 30 days, and rotate. Presenting a rotated refresh token revokes the family (`MCP_GRANT_REUSED`).
 
 `GET /mcp/oauth/authorize` uses the browser session. Without one, it redirects to `AUTHVORA_MCP_LOGIN_URL`. A product gate belongs in `beforeMcpAuthorizeContinue`. Loopback redirects are allowed. Any other origin must be listed in `AUTHVORA_MCP_REDIRECT_ORIGINS`. Scopes come from `AUTHVORA_MCP_SCOPES`. An omitted scope grants every configured scope.
 
@@ -325,7 +329,7 @@ Routes: `GET` and `POST /v1/webhooks/endpoints`, `PATCH` and `DELETE /v1/webhook
 
 ### Unsupported in v1
 
-`oauth-discord`, `email-change`, and `saml-sso` are not rows a host can enable. Email is immutable after signup. There is no login UI, no hosted control plane, no billing, and no file pipeline. New passwords default to bcrypt. Argon2id is opt-in and is accepted on import. Access tokens are HS256. [docs/limitations.md](docs/limitations.md)
+`oauth-discord`, `email-change`, and `saml-sso` are not rows a host can enable. Email is immutable after signup. There is no login UI, no hosted control plane, no billing, and no file pipeline. New passwords default to bcrypt. Argon2id is opt-in and is accepted on import. Access tokens default to HS256. EdDSA is opt-in. [docs/limitations.md](docs/limitations.md)
 
 ## Library methods
 

@@ -60,6 +60,10 @@ async function route(
   base: string,
 ): Promise<Response> {
   if (path === '/v1/health') return healthHttp(authvora, request)
+  if (path === '/v1/jwks') {
+    if (request.method.toUpperCase() !== 'GET') return json({ code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' }, 405)
+    return json(authvora.jwks(), 200)
+  }
   if (path === '/.well-known/oauth-authorization-server' || path.startsWith('/mcp/oauth/')) {
     return mcpHttp(authvora, request, path, body, base)
   }

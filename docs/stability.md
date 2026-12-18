@@ -11,7 +11,7 @@ The public contract is [ADR 0010](../adr/0010-stability-semver.md). The package 
 - The capability manifest schema
 - Tables created by `authvora migrate` (forward-only, additive in a minor, safe to rerun)
 
-Semantic versioning does not cover `src/` internals, human-readable log text, unsupported ids (`oauth-discord`, `email-change`, `saml-sso`), or the timings in [performance](performance.md). Those numbers are measurements, not a semver guarantee. bcrypt and Argon2id prefixes both keep verifying for the life of 1.x. The default algorithm stays bcrypt. Changing that default would be a breaking change.
+Semantic versioning does not cover `src/` internals, human-readable log text, unsupported ids (`oauth-discord`, `email-change`, `saml-sso`), or the timings in [performance](performance.md). Those numbers are measurements, not a semver guarantee. bcrypt and Argon2id prefixes both keep verifying for the life of 1.x. The default password hash stays bcrypt. Changing that default would be a breaking change. Session tokens stay HS256 unless the host selects EdDSA. The claim set stays ids-only. Changing the default signing algorithm would be a breaking change.
 
 A deprecated export, route, flag, or field keeps working for at least one minor release. `authvora doctor` warns. Removal waits for the next major.
 

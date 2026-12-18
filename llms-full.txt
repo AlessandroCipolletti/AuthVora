@@ -33,7 +33,7 @@ The repository README is the feature catalog (enablement, routes, methods, stop 
 
 `core` is always on. Pass `features` or `AUTHVORA_FEATURES` for the rest. That list replaces the other source. `core` is not an enable id and is not in `features.selected`. `all` selects every optional id. `loginMethods` / `AUTHVORA_LOGIN_METHODS` is a second gate (default `password`). A listed method whose feature is off throws `LOGIN_METHOD_FEATURE_DISABLED` at startup. `features disable --apply` is rejected and does not drop tables.
 
-- **`core`**. Password signup and login, HS256 access (1h) and rotating refresh (7d). JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, optional `tid`. Verify loads the user. Unknown email and wrong password are both `INVALID_CREDENTIALS`. Cookie mode omits tokens from JSON and requires `X-Authvora-CSRF` on mutations. Routes: `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, `PATCH /v1/me`, `GET/DELETE /v1/sessions`.
+- **`core`**. Password signup and login, access (1h) and rotating refresh (7d). The default signature is HS256. `AUTHVORA_JWT_ALG=EdDSA` uses an Ed25519 private key. JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, optional `tid`. Verify loads the user. Unknown email and wrong password are both `INVALID_CREDENTIALS`. Cookie mode omits tokens from JSON and requires `X-Authvora-CSRF` on mutations. Routes: `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, `PATCH /v1/me`, `GET/DELETE /v1/sessions`, `GET /v1/jwks`.
 - **`email-verification`**. Signup still returns a session. Confirm with the single-use token from `sendMail`. Grace is 24h. Verify stays 200 and sets `emailVerificationLockout`. The host calls `assertEmailVerificationUnlocked`. Production rejects `AUTHVORA_SKIP_EMAIL_VERIFICATION` and `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE`.
 - **`password-reset`**. Request always returns the same message. Confirm revokes every session. Needs `sendMail`.
 - **Login methods**. `GET /v1/login-methods` is what the UI reads. Ids: `password`, `google`, `facebook`, `github`, `apple`, `passkey`, `email_otp`. `totp` is a second factor.
@@ -54,7 +54,7 @@ Unsupported: `oauth-discord`, `email-change`, `saml-sso`, login UI, a hosted con
 
 ## Environment
 
-- **Required for production core**: `AUTHVORA_DATABASE_URL`, `AUTHVORA_JWT_SECRET` (high entropy).
+- **Required for production core**: `AUTHVORA_DATABASE_URL`, and `AUTHVORA_JWT_SECRET` (high entropy). EdDSA replaces that secret with `AUTHVORA_JWT_PRIVATE_KEY`.
 - **Selection**: `AUTHVORA_FEATURES`, `AUTHVORA_LOGIN_METHODS`.
 - **Do not set in production**: `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE`, `AUTHVORA_SKIP_EMAIL_VERIFICATION`.
 

@@ -87,3 +87,4 @@ Decisions below are accepted. Code that contradicts them needs a new ADR.
 - [0022 Apple token email](adr/0022-apple-token-email.md) — identity-token email only; form JSON is the name
 - [0023 Invite allowance](adr/0023-invite-allowance.md) — `canInviteMembers` distinguishes a new invite from accepting a pending one
 - [0024 Password hash algorithms](adr/0024-password-hash-algorithms.md) — bcrypt stays the default; Argon2id is opt-in and verified by prefix
+- [0025 JWT signing keys](adr/0025-jwt-signing-keys.md) — HS256 stays the default; EdDSA is opt-in and ids-only

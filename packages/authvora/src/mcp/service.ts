@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { jwtSecretProblem, type ResolvedConfig } from '../config.js'
+import { requireJwtSigner, type ResolvedConfig } from '../config.js'
 import { isEmailVerificationLockout } from '../email/lockout.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
-import { hashesEqual, hashToken } from '../identity/jwt.js'
+import { hashesEqual, hashToken, type JwtSigner } from '../identity/jwt.js'
 import { IdentityRepository } from '../identity/repository.js'
 import type { IdentityService } from '../identity/service.js'
 import type { AuthvoraEvent, AuthvoraEventName, VerifiedAccess } from '../identity/types.js'
@@ -121,7 +121,7 @@ export class McpOAuthService {
   async verifyAccess(token: string): Promise<McpAccess | null> {
     try {
       this.#require()
-      const claims = readMcpAccess(token, this.#secret(), this.config.now())
+      const claims = readMcpAccess(token, this.#signer(), this.config.now())
       if (!claims) return null
       const client = await this.repo.findClient(claims.cid)
       if (!client || client.clientId !== claims.cid) return null
@@ -363,7 +363,7 @@ export class McpOAuthService {
     await this.users.audit(event)
     events.push(event)
     return {
-      access_token: signMcpAccess({ sub: input.userId, cid: input.clientId, scope: input.scopes.join(' '), iat, jti: randomUUID() }, this.#secret()),
+      access_token: signMcpAccess({ sub: input.userId, cid: input.clientId, scope: input.scopes.join(' '), iat, jti: randomUUID() }, this.#signer()),
       token_type: 'Bearer',
       expires_in: MCP_ACCESS_TTL_SECONDS,
       refresh_token: refresh,
@@ -444,17 +444,8 @@ export class McpOAuthService {
     return issuer
   }
 
-  #secret(): string {
-    const secret = this.config.jwtSecret
-    const problem = jwtSecretProblem(secret)
-    if (problem && (this.config.mode !== 'test' || problem === 'missing')) {
-      throw new AuthvoraError(
-        problem === 'weak' ? 'JWT_SECRET_WEAK' : 'JWT_SECRET_MISSING',
-        problem === 'weak' ? 'AUTHVORA_JWT_SECRET is too short or too easy to guess.' : 'AUTHVORA_JWT_SECRET is required.',
-      )
-    }
-    if (!secret) throw new AuthvoraError('JWT_SECRET_MISSING', 'AUTHVORA_JWT_SECRET is required.')
-    return secret
+  #signer(): JwtSigner {
+    return requireJwtSigner(this.config)
   }
 
   #require(): void {

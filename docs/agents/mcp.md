@@ -44,7 +44,7 @@ Authorize without a browser session redirects to `mcp.loginUrl` with `returnUrl`
 
 `emailVerificationLockout` is passed to the hook when `email-verification` is on. It does not by itself block the grant. A disabled, blacklisted, or deleted user makes `mcp.verifyAccess`, code exchange, and refresh throw `ACCOUNT_DISABLED`. That refusal does not consume the authorization code or rotate the refresh token.
 
-Access tokens are HS256 JWTs with `typ` `authvora_mcp_access`, a 15-minute lifetime, and claims `typ`, `sub`, `cid`, `scope`, `iat`, `exp`, and `jti`. They are not first-party session cookies. `sessions.verifyAccess` rejects them with `SESSION_EXPIRED`. They are not denylisted. They remain valid until expiry.
+Access tokens use the configured signing algorithm. The default is HS256. Claims are `typ` `authvora_mcp_access`, `sub`, `cid`, `scope`, `iat`, `exp`, and `jti`, and the lifetime is 15 minutes. They are not first-party session cookies. `sessions.verifyAccess` rejects them with `SESSION_EXPIRED`. They are not denylisted. They remain valid until expiry.
 
 Refresh tokens start with `avr_`, last 30 days, and are stored as SHA-256 hashes. Rotation issues a new token in the same family. Presenting a rotated token revokes the family and returns `MCP_GRANT_REUSED`, including when that rotated token is past its own expiry. The replacement is then `MCP_GRANT_INVALID`. An expired refresh token that was never rotated, or a token that is already revoked, is `MCP_GRANT_INVALID`. Revoke sets `revoked_at` on the family. An unknown token still returns 200 `{}` after the client authenticates.
 

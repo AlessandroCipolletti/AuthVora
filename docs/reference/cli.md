@@ -35,7 +35,7 @@ authvora inspect|init|doctor|manifest|features list|features enable|features dis
 
 The CLI process has no `sendMail` hook. `doctor` then warns `MAIL_ADAPTER_MISSING` when email verification, password reset, or email OTP is enabled. Pass `sendMail` in the host process. `auth.doctor()` there reports `MAIL_ADAPTER_READY`.
 
-Doctor JSON comes from `redactConfig`. SQLite file URLs are shown. A postgres or mysql URL is `redacted`, including when the database name ends in `.sqlite`. A URL with a user, a password query, or any other non-sqlite scheme is `redacted`. The JWT secret, TOTP pepper, and webhook encryption key are booleans (`hasJwtSecret`, `hasTotpPepper`, `hasWebhookEncryptionKey`). OAuth client secrets and the Apple private key are omitted. The sample `AUTHVORA_JWT_SECRET` written by `init` is a weak secret. Production doctor fails until it is replaced.
+Doctor JSON comes from `redactConfig`. SQLite file URLs are shown. A postgres or mysql URL is `redacted`, including when the database name ends in `.sqlite`. A URL with a user, a password query, or any other non-sqlite scheme is `redacted`. The JWT secret, TOTP pepper, and webhook encryption key are booleans (`hasJwtSecret`, `hasTotpPepper`, `hasWebhookEncryptionKey`). `jwtAlg` and `jwtKid` are included. A PEM is not. OAuth client secrets and the Apple private key are omitted. The sample `AUTHVORA_JWT_SECRET` written by `init` is a weak secret. Production doctor fails until it is replaced.
 
 ## Exit codes
 

@@ -81,3 +81,4 @@ export type {
 } from '../tenancy/types.js'
 export { AuthvoraError, NOT_IMPLEMENTED, httpStatusForCode, isAuthvoraError, redactMessage } from '../errors.js'
 export { redactConfig } from '../config.js'
+export type { PublicJwk } from '../identity/jwt.js'

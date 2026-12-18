@@ -22,7 +22,7 @@ export const authHandler = createAuthvoraHandler({ authvora })
 
 Give the handler to the host's HTTP server as `(request: Request) => Promise<Response>`. `basePath` is an optional prefix, such as `/auth`, in front of `/v1/...`. `GET /v1/health` is public. It returns `{ ok, checks }` from doctor and omits config and secrets.
 
-`AUTHVORA_JWT_SECRET` must be high entropy. Outside test mode, signup, login, refresh, and verify refuse a missing or weak secret. `authvora doctor` fails production on that secret and only warns in development. Test mode is the only mode that accepts a short secret, and it is not a production setting.
+`AUTHVORA_JWT_SECRET` must be high entropy. Outside test mode, signup, login, refresh, and verify refuse a missing or weak secret. `authvora doctor` fails production on that secret and only warns in development. Test mode is the only mode that accepts a short secret, and it is not a production setting. Leave the algorithm at HS256 unless the host sets `jwtAlg` to `EdDSA` and supplies `AUTHVORA_JWT_PRIVATE_KEY` instead of the HMAC secret.
 
 ## Auth mode
 
@@ -82,7 +82,11 @@ Config on `createAuthvora` wins over the environment.
 
 | Config | Env | Default |
 | --- | --- | --- |
-| `jwtSecret` | `AUTHVORA_JWT_SECRET` | unset |
+| `jwtSecret` | `AUTHVORA_JWT_SECRET` | unset. Required for HS256 outside test |
+| `jwtAlg` | `AUTHVORA_JWT_ALG` | `HS256`. `EdDSA` uses an Ed25519 private key |
+| `jwtPrivateKey` | `AUTHVORA_JWT_PRIVATE_KEY` | unset. PKCS8 PEM when `jwtAlg` is `EdDSA` |
+| `jwtKeyId` | `AUTHVORA_JWT_KEY_ID` | derived from the public key |
+| `jwtPreviousPublicKeys` | `AUTHVORA_JWT_PREVIOUS_PUBLIC_KEYS` | empty. Comma-separated public PEMs. They verify and do not sign. Prefix `kid:<id>:` when the retired key used an explicit id |
 | `authMode` | `AUTHVORA_AUTH_MODE` | `bearer` |
 | `signupMode` | `AUTHVORA_SIGNUP_MODE` | `open` |
 | `requireAcceptedTerms` | `AUTHVORA_REQUIRE_ACCEPTED_TERMS` | `true` |
@@ -128,7 +132,7 @@ The refresh TTL must be longer than the access TTL. New password hashes follow `
 
 ## CLI
 
-`authvora inspect` reports the package manager and framework, and whether Payvora or Filevora is installed. It does not print secrets. `authvora init --dry-run` prints the file plan. `authvora init --apply` writes `authvora.host.example.ts`, `.env.authvora.example`, and `README.authvora.md`, and does not overwrite them unless `--force` is set. The sample JWT secret is weak. `authvora doctor --json` checks the database, JWT secret, login methods, mail adapter, WebAuthn, and webhooks. `authvora manifest --json` prints capabilities. `--features` replaces `AUTHVORA_FEATURES` for that command. `features enable <id> --plan` lists tables and routes. `--apply` migrates. `features disable --apply` is rejected and does not drop tables.
+`authvora inspect` reports the package manager and framework, and whether Payvora or Filevora is installed. It does not print secrets. `authvora init --dry-run` prints the file plan. `authvora init --apply` writes `authvora.host.example.ts`, `.env.authvora.example`, and `README.authvora.md`, and does not overwrite them unless `--force` is set. The sample JWT secret is weak. `authvora doctor --json` checks the database, the JWT secret or the EdDSA private key, the Argon2id package when that algorithm is selected in production, login methods, mail adapter, WebAuthn, and webhooks. `authvora manifest --json` prints capabilities. `--features` replaces `AUTHVORA_FEATURES` for that command. `features enable <id> --plan` lists tables and routes. `--apply` migrates. `features disable --apply` is rejected and does not drop tables.
 
 Copy a mount from `examples/node-sqlite`, `examples/express-minimal`, `examples/nestjs-minimal`, or `examples/next-app-router`. The command reference is [CLI](../reference/cli.md).
 
@@ -138,7 +142,7 @@ Copy a mount from `examples/node-sqlite`, `examples/express-minimal`, `examples/
 - Do not put access tokens in `localStorage` or `sessionStorage` when using cookie mode.
 - Do not turn CSRF off for `cookie` or `both`. Bearer clients do not send `X-Authvora-CSRF`.
 - Do not ship production login without `login-abuse-protection`. Doctor warns `LOGIN_ABUSE_DISABLED` when it is off.
-- Do not log `AUTHVORA_JWT_SECRET`, `AUTHVORA_WEBHOOK_ENCRYPTION_KEY`, the TOTP pepper, refresh tokens, OTP codes, endpoint secrets, or passwords. `redactConfig` reports `hasJwtSecret`, `hasTotpPepper`, and `hasWebhookEncryptionKey`.
+- Do not log `AUTHVORA_JWT_SECRET`, `AUTHVORA_JWT_PRIVATE_KEY`, `AUTHVORA_WEBHOOK_ENCRYPTION_KEY`, the TOTP pepper, refresh tokens, OTP codes, endpoint secrets, or passwords. `redactConfig` reports `hasJwtSecret`, `jwtAlg`, `jwtKid`, `hasTotpPepper`, and `hasWebhookEncryptionKey`. It never includes a PEM.
 - Do not treat `emailVerifiedAt: null` as a bug when `email-verification` is off. When it is on, null means the address is not confirmed yet.
 - Do not hand-roll email verification or password reset. Both are `tested`.
 - Do not hand-roll Google, Facebook, GitHub, or Apple sign-in. Those features are `tested`.

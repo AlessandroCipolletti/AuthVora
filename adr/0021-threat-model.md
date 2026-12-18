@@ -18,8 +18,8 @@ Production secret handling for operators is summarized in [docs/agents/security.
 
 | Asset | Where it lives | v1 rule |
 | --- | --- | --- |
-| JWT signing secret | `AUTHVORA_JWT_SECRET` | Host-held, high entropy, doctor-checked, never logged |
-| Access and refresh tokens | Wire and HttpOnly cookies | Ids-only HS256 claims. Database stores hashes only |
+| JWT signing secret | `AUTHVORA_JWT_SECRET` or `AUTHVORA_JWT_PRIVATE_KEY` | Host-held. HS256 is a shared secret. EdDSA keeps the private key on signing processes ([ADR 0025](0025-jwt-signing-keys.md)). Doctor-checked, never logged |
+| Access and refresh tokens | Wire and HttpOnly cookies | Ids-only claims. HS256 by default. Optional EdDSA ([ADR 0025](0025-jwt-signing-keys.md)). Database stores hashes only |
 | Session rows | `authvora_sessions`, `authvora_session_accesses` | Revocable. Rotation on refresh |
 | Passwords | `authvora_user_passwords` | bcrypt cost ≥ 12 by default. Optional Argon2id ([ADR 0024](0024-password-hash-algorithms.md)). Server-side policy |
 | Email OTP | `authvora_email_login_otps` | 6 digits, 5 minutes, hash only, single use |
@@ -81,7 +81,7 @@ A compromised host process or a stolen `AUTHVORA_JWT_SECRET` is outside the libr
 ### Residual risks (accepted for v1)
 
 - Signup versus login timing can still hint that an email exists. Copy is generic. The oracle is not fully closed.
-- HS256 is a shared secret. The host must protect `AUTHVORA_JWT_SECRET`. Asymmetric JWT signing is post-v1.
+- HS256 remains the default and is a shared secret. The host must protect `AUTHVORA_JWT_SECRET`. EdDSA is opt-in ([ADR 0025](0025-jwt-signing-keys.md)). Either algorithm is ids-only, so a resource server still needs the database.
 - Without `captchaVerify`, bots can hit public endpoints until abuse limits trip.
 - Passkey strength depends on a correct RP id and origin. Production startup fails when those two values disagree. A pair that agrees and is still wrong for the real site is a host misconfiguration AuthVora cannot detect from outside ([ADR 0016](0016-passkeys.md)).
 - A host that copies bearer tokens into JavaScript-accessible storage accepts XSS theft. Browser hosts should use cookie mode. The library default stays bearer so non-browser clients do not depend on cookies.
@@ -90,5 +90,5 @@ A compromised host process or a stolen `AUTHVORA_JWT_SECRET` is outside the libr
 ## Consequences
 
 - Implementers do not weaken a control to match an older host. They add a hook if the host needs a product-specific step.
-- `docs/limitations.md` repeats the residual risks in short form so agents do not "fix" them by inventing asymmetric JWT, a bundled CAPTCHA, or email-only OAuth linking inside v1.
+- `docs/limitations.md` repeats the residual risks in short form so agents do not "fix" them by treating a public key as authorization, adding a bundled CAPTCHA, or linking OAuth by email alone.
 - Security tests are part of `pnpm run ci` once the code exists. This ADR does not add those tests. The storage and auth steps do.

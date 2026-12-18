@@ -1,4 +1,5 @@
 import { resolveConfig, redactConfig, type AuthMode, type AuthvoraConfigInput, type CookieSettings, type ResolvedConfig } from '../config.js'
+import { publicJwks, type PublicJwk } from '../identity/jwt.js'
 import { AuthvoraError, sanitizeDbError } from '../errors.js'
 import { IdentityService } from '../identity/service.js'
 import { loginMethodsReport, oauthStatus, type LoginMethodsDiscovery } from '../oauth/login-methods.js'
@@ -401,6 +402,10 @@ export class Authvora {
     }
     if (!this.#store) throw new AuthvoraError('DATABASE_UNREACHABLE', 'Database connection failed.')
     return this.#store
+  }
+
+  jwks(): { keys: PublicJwk[] } {
+    return publicJwks(this.#config.jwt.signer)
   }
 
   redactedConfig(): Record<string, unknown> {

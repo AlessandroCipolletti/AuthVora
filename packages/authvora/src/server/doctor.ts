@@ -27,6 +27,37 @@ export interface DoctorReport {
   config: Record<string, unknown> | null
 }
 
+function eddsaDoctorCheck(config: ResolvedConfig): DoctorCheck {
+  if (config.jwt.problem === 'missing') {
+    return {
+      id: 'jwt-key',
+      ok: false,
+      severity: config.mode === 'production' ? 'error' : 'warning',
+      code: 'JWT_KEY_MISSING',
+      detail: 'AUTHVORA_JWT_PRIVATE_KEY is not set.',
+    }
+  }
+  if (config.jwt.problem === 'invalid-private') {
+    return {
+      id: 'jwt-key',
+      ok: false,
+      severity: config.mode === 'production' ? 'error' : 'warning',
+      code: 'JWT_KEY_INVALID',
+      detail: 'AUTHVORA_JWT_PRIVATE_KEY must be a PKCS8 Ed25519 key.',
+    }
+  }
+  if (config.jwt.problem === 'invalid-previous') {
+    return {
+      id: 'jwt-key',
+      ok: false,
+      severity: config.mode === 'production' ? 'error' : 'warning',
+      code: 'JWT_KEY_INVALID',
+      detail: 'AUTHVORA_JWT_PREVIOUS_PUBLIC_KEYS must be Ed25519 public keys.',
+    }
+  }
+  return { id: 'jwt-key', ok: true, severity: 'error', code: 'JWT_KEY_OK', detail: 'EdDSA signing key is available.' }
+}
+
 async function argon2DoctorCheck(config: ResolvedConfig): Promise<DoctorCheck> {
   const belowFloor = config.argon2.memoryKib < ARGON2_PRODUCTION_FLOOR.memoryKib
     || config.argon2.timeCost < ARGON2_PRODUCTION_FLOOR.timeCost
@@ -219,7 +250,9 @@ export async function runDoctor(store: AuthvoraStore, config: ResolvedConfig): P
     })
   }
 
-  if (config.mode !== 'test') {
+  if (config.mode !== 'test' && config.jwt.alg === 'EdDSA') {
+    checks.push(eddsaDoctorCheck(config))
+  } else if (config.mode !== 'test') {
     const problem = jwtSecretProblem(config.jwtSecret)
     const severity = config.mode === 'production' ? 'error' as const : 'warning' as const
     if (!problem) {

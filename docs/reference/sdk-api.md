@@ -46,7 +46,7 @@ Accepts an access or refresh token. An unexpired access token revokes that sessi
 
 ### `sessions.verifyAccess(accessToken, options?)`
 
-Returns `{ user, sessionId, tenantId, role }` after checking the signature, the access-token hash, the session row, and the user row. With tenancy off, `tenantId` and `role` are null. With tenancy on, the result uses the session tenant unless `options.tenantId` is set. That option matches `X-Authvora-Tenant-Id` and does not rewrite the session. Expired tokens throw `SESSION_EXPIRED`. Revoked sessions throw `SESSION_REVOKED`. A disabled, deleted, or blacklisted user throws `ACCOUNT_DISABLED`.
+Returns `{ user, sessionId, tenantId, role }` after checking the signature, the access-token hash, the session row, and the user row. HS256 and EdDSA both do this. A valid signature is not enough when the account is disabled. With tenancy off, `tenantId` and `role` are null. With tenancy on, the result uses the session tenant unless `options.tenantId` is set. That option matches `X-Authvora-Tenant-Id` and does not rewrite the session. Expired tokens throw `SESSION_EXPIRED`. Revoked sessions throw `SESSION_REVOKED`. A disabled, deleted, or blacklisted user throws `ACCOUNT_DISABLED`.
 
 When `email-verification` is enabled, the result also includes `emailVerificationLockout` and `emailVerificationHoursRemaining`. Verify does not throw when the grace window has ended.
 
@@ -188,7 +188,7 @@ Users preserve `id` and bcrypt or Argon2id `passwordHash` values. Import does no
 
 ## `migrate()`, `migrationStatus()`, `doctor()`, `close()`
 
-`migrate()` applies one baseline per enabled feature, including core, and returns the status plus `changed`. `migrationStatus()` reports each baseline and does not migrate. `doctor()` returns the full report, including redacted config. `close()` stops the webhook poller and closes the database. `features.selected` is the enabled feature ids. `features.list()` is the registry document, with no database.
+`migrate()` applies one baseline per enabled feature, including core, and returns the status plus `changed`. `migrationStatus()` reports each baseline and does not migrate. `doctor()` returns the full report, including redacted config. `jwks()` returns `{ keys }`. HS256 is an empty list. EdDSA lists public keys only. `close()` stops the webhook poller and closes the database. `features.selected` is the enabled feature ids. `features.list()` is the registry document, with no database.
 
 `GET /v1/health` calls `doctor()` and returns `{ ok, checks }`. Each check is `{ id, ok, severity, code }`. The response omits config, secrets, table names, and check details. It is 200 when `ok` is true and 503 when an error check fails. It does not require a session.
 

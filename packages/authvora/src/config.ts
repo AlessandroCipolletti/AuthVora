@@ -1,5 +1,6 @@
 import { AuthvoraError } from './errors.js'
 import { resolveConfiguredFeatures } from './features/configured.js'
+import { buildEdDsaSigner, hs256Signer, type JwtAlgorithm, type JwtKeyProblem, type JwtSigner } from './identity/jwt.js'
 import {
   ARGON2_PRODUCTION_FLOOR,
   ARGON2_TEST_DEFAULT,
@@ -81,6 +82,14 @@ export interface AuthvoraConfigInput {
   /** When set, replaces OAuth environment variables. Omit it to read them. */
   oauth?: OAuthSettingsInput
   jwtSecret?: string
+  /** `HS256` is the default. `EdDSA` signs with an Ed25519 private key. */
+  jwtAlg?: 'HS256' | 'EdDSA'
+  /** PKCS8 Ed25519 PEM. Required when `jwtAlg` is `EdDSA`. */
+  jwtPrivateKey?: string
+  /** Header `kid`. Omitted values are derived from the public key. */
+  jwtKeyId?: string
+  /** Public PEM keys that still verify and do not sign. */
+  jwtPreviousPublicKeys?: string | readonly string[]
   authMode?: AuthMode
   signupMode?: SignupMode
   requireAcceptedTerms?: boolean
@@ -149,6 +158,13 @@ export interface AuthvoraConfigInput {
   requireMailAdapter?: boolean
 }
 
+export interface ResolvedJwt {
+  alg: JwtAlgorithm
+  kid: string | null
+  signer: JwtSigner
+  problem: JwtKeyProblem | null
+}
+
 export interface ResolvedConfig {
   databaseUrl: string
   sqliteDriver?: SqliteImplementation
@@ -161,6 +177,7 @@ export interface ResolvedConfig {
   totpPolicy: TotpPolicy
   oauth: ResolvedOAuthSettings
   jwtSecret?: string
+  jwt: ResolvedJwt
   authMode: AuthMode
   signupMode: SignupMode
   requireAcceptedTerms: boolean
@@ -250,6 +267,57 @@ function assertMethodFeatures(methods: readonly LoginMethod[], factors: readonly
   }
 }
 
+export function requireJwtSigner(config: ResolvedConfig): JwtSigner {
+  if (config.jwt.alg === 'EdDSA') {
+    if (config.jwt.problem === 'missing') throw new AuthvoraError('JWT_KEY_MISSING', 'AUTHVORA_JWT_PRIVATE_KEY is required.')
+    if (config.jwt.problem === 'invalid-private') {
+      throw new AuthvoraError('JWT_KEY_INVALID', 'AUTHVORA_JWT_PRIVATE_KEY must be a PKCS8 Ed25519 key.')
+    }
+    if (config.jwt.problem === 'invalid-previous') {
+      throw new AuthvoraError('JWT_KEY_INVALID', 'AUTHVORA_JWT_PREVIOUS_PUBLIC_KEYS must be Ed25519 public keys.')
+    }
+    return config.jwt.signer
+  }
+  const problem = jwtSecretProblem(config.jwtSecret)
+  if (problem && (config.mode !== 'test' || problem === 'missing')) {
+    throw new AuthvoraError(
+      problem === 'weak' ? 'JWT_SECRET_WEAK' : 'JWT_SECRET_MISSING',
+      problem === 'weak' ? 'AUTHVORA_JWT_SECRET is too short or too easy to guess.' : 'AUTHVORA_JWT_SECRET is required.',
+    )
+  }
+  if (!config.jwt.signer.secret) throw new AuthvoraError('JWT_SECRET_MISSING', 'AUTHVORA_JWT_SECRET is required.')
+  return config.jwt.signer
+}
+
+function resolveJwt(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv, jwtSecret: string | undefined): ResolvedJwt {
+  const rawAlg = input.jwtAlg !== undefined ? input.jwtAlg : env.AUTHVORA_JWT_ALG?.trim()
+  const alg = rawAlg === undefined || rawAlg === '' ? 'HS256' : rawAlg
+  if (alg !== 'HS256' && alg !== 'EdDSA') throw new AuthvoraError('INVALID_CONFIG', 'jwtAlg must be HS256 or EdDSA.')
+  const privateKey = input.jwtPrivateKey !== undefined ? input.jwtPrivateKey : env.AUTHVORA_JWT_PRIVATE_KEY
+  const keyId = input.jwtKeyId !== undefined ? input.jwtKeyId : env.AUTHVORA_JWT_KEY_ID
+  const previousSource = input.jwtPreviousPublicKeys !== undefined ? input.jwtPreviousPublicKeys : env.AUTHVORA_JWT_PREVIOUS_PUBLIC_KEYS
+  const previousPems = pemList(previousSource)
+  const hasPrivate = Boolean(privateKey && privateKey.trim())
+  const hasSecret = Boolean(jwtSecret && jwtSecret.trim())
+  if (alg === 'HS256' && (hasPrivate || previousPems.length > 0)) {
+    throw new AuthvoraError('INVALID_CONFIG', 'An Ed25519 key cannot be set while jwtAlg is HS256.')
+  }
+  if (alg === 'EdDSA' && hasSecret) {
+    throw new AuthvoraError('INVALID_CONFIG', 'AUTHVORA_JWT_SECRET cannot be set while jwtAlg is EdDSA.')
+  }
+  if (alg === 'HS256') {
+    return { alg, kid: null, signer: hs256Signer(hasSecret ? jwtSecret!.trim() : null), problem: null }
+  }
+  const built = buildEdDsaSigner({ privateKeyPem: privateKey, keyId, previousPems })
+  return { alg, kid: built.signer.kid, signer: built.signer, problem: built.problem }
+}
+
+function pemList(value: string | readonly string[] | undefined): string[] {
+  if (value === undefined) return []
+  const raw = typeof value === 'string' ? value.split(',') : [...value]
+  return raw.map((item) => item.trim()).filter((item) => item.length > 0)
+}
+
 export function jwtSecretProblem(secret: string | undefined): 'missing' | 'weak' | null {
   if (!secret || secret.trim() === '') return 'missing'
   const value = secret.trim()
@@ -277,6 +345,8 @@ export function redactConfig(config: ResolvedConfig): Record<string, unknown> {
     totpPolicy: config.totpPolicy,
     oauth: publicOAuthConfig(config.oauth),
     hasJwtSecret: Boolean(config.jwtSecret),
+    jwtAlg: config.jwt.alg,
+    jwtKid: config.jwt.kid,
     authMode: config.authMode,
     signupMode: config.signupMode,
     requireAcceptedTerms: config.requireAcceptedTerms,
@@ -338,6 +408,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const totpPolicy = resolveTotpPolicy(input, env, features)
   const oauth = resolveOAuthSettings(input.oauth, env)
   const jwtSecret = input.jwtSecret !== undefined ? input.jwtSecret : env.AUTHVORA_JWT_SECRET
+  const jwt = resolveJwt(input, env, jwtSecret)
   const mode = resolveMode(input, env)
   if (mode === 'production' && oauth.transport) {
     throw new AuthvoraError('INVALID_CONFIG', 'An OAuth transport override is not allowed in production.')
@@ -421,7 +492,8 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     secondFactors,
     totpPolicy,
     oauth,
-    jwtSecret: jwtSecret && jwtSecret.length > 0 ? jwtSecret : undefined,
+    jwtSecret: jwt.alg === 'HS256' && jwtSecret && jwtSecret.length > 0 ? jwtSecret : undefined,
+    jwt,
     authMode: resolveEnum(input.authMode, env.AUTHVORA_AUTH_MODE, ['bearer', 'cookie', 'both'] as const, 'bearer', 'auth mode'),
     signupMode: resolveEnum(input.signupMode, env.AUTHVORA_SIGNUP_MODE, ['open', 'inviteOnly'] as const, 'open', 'signup mode'),
     requireAcceptedTerms: resolveBool(input.requireAcceptedTerms, env.AUTHVORA_REQUIRE_ACCEPTED_TERMS, true, 'AUTHVORA_REQUIRE_ACCEPTED_TERMS'),

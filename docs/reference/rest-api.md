@@ -16,6 +16,7 @@
 | `POST` | `/v1/password/reset` | Public token | 200 `{ ok: true }`. Requires `password-reset` |
 | `GET` | `/v1/login-methods` | Public | 200 discovery. See [Login methods](../agents/login-methods.md) |
 | `GET` | `/v1/health` | Public | 200 `{ ok, checks }` when doctor has no error. 503 when an error check fails. Each check is `{ id, ok, severity, code }`. No config, secrets, table names, or check details. Does not require a session or `X-Authvora-CSRF` |
+| `GET` | `/v1/jwks` | Public | 200 `{ keys }`. HS256 returns `{ keys: [] }` and never returns the HMAC secret. EdDSA returns the current public key and any previous public keys. Does not require a session or `X-Authvora-CSRF` |
 | `GET` | `/v1/oauth/:provider/status` | Public | 200 `{ provider, enabled, configured }` |
 | `GET` | `/v1/oauth/:provider/authorize` | Public, or an access token to link | 302 to the provider |
 | `GET`, `POST` | `/v1/oauth/:provider/callback` | Provider redirect | 200 `{ exchangeCode, provider, state }` or 302 to an allowlisted `returnUrl` |

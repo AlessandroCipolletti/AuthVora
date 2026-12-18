@@ -4,10 +4,11 @@ Confirm these before serving traffic. `authvora doctor --json` must exit 0. Warn
 
 ## Secrets
 
-- Set `AUTHVORA_JWT_SECRET` to a high-entropy value of at least 32 characters. Production doctor fails with `JWT_SECRET_MISSING` or `JWT_SECRET_WEAK`. The sample written by `authvora init` is weak on purpose.
+- Set `AUTHVORA_JWT_SECRET` to a high-entropy value of at least 32 characters. Production doctor fails with `JWT_SECRET_MISSING` or `JWT_SECRET_WEAK`. The sample written by `authvora init` is weak on purpose. Leave this in place unless the host selects EdDSA.
+- EdDSA: `openssl genpkey -algorithm Ed25519 -out jwt-private.pem`, then set `AUTHVORA_JWT_ALG=EdDSA` and `AUTHVORA_JWT_PRIVATE_KEY` to that PKCS8 PEM. Unset `AUTHVORA_JWT_SECRET`. Keep the private key on signing processes only. `GET /v1/jwks` is the public key. Rotation puts the previous public PEM in `AUTHVORA_JWT_PREVIOUS_PUBLIC_KEYS`. Prefix `kid:<old-id>:` when that key used `AUTHVORA_JWT_KEY_ID`. Changing the algorithm rejects the other algorithm's tokens. Production doctor fails with `JWT_KEY_MISSING` or `JWT_KEY_INVALID`. Doctor JSON shows `jwtAlg` and `jwtKid` and never the PEM.
 - When `totp` is on, set `AUTHVORA_TOTP_PEPPER` the same way.
 - When `webhooks` is on, set `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` the same way. Keep `AUTHVORA_WEBHOOKS_ALLOW_LOOPBACK` unset or `false`.
-- Do not log the JWT secret, the TOTP pepper, the webhook key, OAuth client secrets, the Apple private key, refresh tokens, OTP codes, or `avk_` API keys.
+- Do not log the JWT secret, the Ed25519 private key, the TOTP pepper, the webhook key, OAuth client secrets, the Apple private key, refresh tokens, OTP codes, or `avk_` API keys.
 - Doctor JSON uses `redactConfig`. SQLite file URLs are visible. Postgres and mysql URLs are `redacted`, including a database name that ends in `.sqlite`. A URL that contains a user or a password is `redacted`. Secrets appear only as `hasJwtSecret`, `hasTotpPepper`, and `hasWebhookEncryptionKey`.
 
 ## Database

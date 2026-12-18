@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { AuthAttemptGuard, accountLocked } from '../abuse/guard.js'
-import { jwtSecretProblem, type ResolvedConfig } from '../config.js'
+import { requireJwtSigner, type ResolvedConfig } from '../config.js'
 import { emailVerificationStatus } from '../email/lockout.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
 import { deliverMail } from '../mail/deliver.js'
-import { hashToken, hashesEqual, readToken, signToken, type TokenClaims } from './jwt.js'
+import { hashToken, hashesEqual, readToken, signToken, type JwtSigner, type TokenClaims } from './jwt.js'
 import { ARGON2_MAX_BYTES, evaluatePassword, hashPassword, maxPasswordBytes, needsRehash, passwordTooLong, passwordsMatch, type PasswordHashOptions } from './password.js'
 import { IdentityRepository, type PasswordResetRecord } from './repository.js'
 import type { AuthvoraStore } from '../storage/store.js'
@@ -652,7 +652,7 @@ export class IdentityService {
   async #rotate(
     claims: TokenClaims,
     refreshToken: string,
-    secret: string,
+    secret: JwtSigner,
     context: RequestContext,
     events: AuthvoraEvent[],
   ): Promise<RefreshOutcome> {
@@ -706,7 +706,7 @@ export class IdentityService {
     user: AuthvoraUser,
     context: RequestContext,
     amr: string[],
-    secret: string,
+    secret: JwtSigner,
     events: AuthvoraEvent[],
     tenantHint: string | null = null,
   ): Promise<{ session?: SessionResult; challenge?: MfaChallenge }> {
@@ -743,7 +743,7 @@ export class IdentityService {
     user: AuthvoraUser,
     context: RequestContext,
     amr: string[],
-    secret: string,
+    secret: JwtSigner,
     events: AuthvoraEvent[],
     tenantHint: string | null = null,
   ): Promise<SessionResult> {
@@ -775,7 +775,7 @@ export class IdentityService {
     }
   }
 
-  #pair(userId: string, sessionId: string, secret: string, now: Date, amr: string[] | undefined, tenantId: string | null = null): {
+  #pair(userId: string, sessionId: string, secret: JwtSigner, now: Date, amr: string[] | undefined, tenantId: string | null = null): {
     accessToken: string
     refreshToken: string
     accessExpiresAt: string
@@ -942,17 +942,8 @@ export class IdentityService {
     }
   }
 
-  #secret(): string {
-    const secret = this.config.jwtSecret
-    const problem = jwtSecretProblem(secret)
-    if (problem && (this.config.mode !== 'test' || problem === 'missing')) {
-      throw new AuthvoraError(
-        problem === 'weak' ? 'JWT_SECRET_WEAK' : 'JWT_SECRET_MISSING',
-        problem === 'weak' ? 'AUTHVORA_JWT_SECRET is too short or too easy to guess.' : 'AUTHVORA_JWT_SECRET is required.',
-      )
-    }
-    if (!secret) throw new AuthvoraError('JWT_SECRET_MISSING', 'AUTHVORA_JWT_SECRET is required.')
-    return secret
+  #secret(): JwtSigner {
+    return requireJwtSigner(this.config)
   }
 
 }

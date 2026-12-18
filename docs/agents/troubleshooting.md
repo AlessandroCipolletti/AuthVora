@@ -11,6 +11,7 @@
 | `DATABASE_UNREACHABLE` | The URL did not open, or `pg` / `mysql2` is missing | Fix `AUTHVORA_DATABASE_URL` and install the optional driver |
 | `MIGRATIONS_PENDING` | Baselines or tables are missing | `authvora migrate` or `features enable <id> --apply` |
 | `JWT_SECRET_MISSING` / `JWT_SECRET_WEAK` | The signing secret is absent, short, or low-entropy | Set a long random `AUTHVORA_JWT_SECRET`. Production fails doctor. Development warns |
+| `JWT_KEY_MISSING` / `JWT_KEY_INVALID` | EdDSA is selected and the private key is missing or not PKCS8 Ed25519 | Set `AUTHVORA_JWT_PRIVATE_KEY`. Previous keys must be Ed25519 public PEMs. Production fails doctor |
 | `OAUTH_CREDENTIALS_MISSING` | A listed provider has no client id, secret, or redirect | Set the provider env keys or remove it from `AUTHVORA_LOGIN_METHODS` |
 | `OAUTH_METHOD_UNLISTED` | The feature is on and the method is not listed | Add it to `AUTHVORA_LOGIN_METHODS` or disable the feature in config |
 | `WEBAUTHN_RP_MISSING` | `passkey` is listed without an RP id and origin | Set both, or set `AUTHVORA_PUBLIC_BASE_URL` and accept the derived warning |

@@ -4,7 +4,7 @@ Report a vulnerability privately to the maintainer. Do not open a public issue t
 
 The threat model is [ADR 0021](adr/0021-threat-model.md). The operator checklist is [docs/agents/security.md](docs/agents/security.md).
 
-- `AUTHVORA_JWT_SECRET` stays on the server. Doctor rejects a weak secret outside test mode.
+- `AUTHVORA_JWT_SECRET` stays on the server. Doctor rejects a weak secret outside test mode. An EdDSA private key stays on signing processes and is never logged.
 - Access and refresh tokens are stored as hashes. Cookie mode is HttpOnly. Do not copy access tokens into `localStorage`.
 - Cookie and `both` mutations require `X-Authvora-CSRF`.
 - OAuth redirect URIs and post-login URLs are exact allowlists.
