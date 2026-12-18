@@ -1,6 +1,6 @@
 # AuthVora
 
-Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control plane. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are `tested`. `authvora import` preserves existing user, tenant, and member ids. It does not import sessions. The [README](README.md) is the feature catalog: how each id turns on, the routes and methods to call, and when to stop. See [capabilities.json](packages/authvora/capabilities.json) and [llms-full.txt](llms-full.txt). The npm package ships this file, the README, `capabilities.json`, and [authvora.integration.json](authvora.integration.json).
+Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control plane. Architecture is locked in `adr/`. Password signup, login, sessions, email verification, password reset, email change, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are `tested`. `authvora import` preserves existing user, tenant, and member ids. It does not import sessions. The [README](README.md) is the feature catalog: how each id turns on, the routes and methods to call, and when to stop. See [capabilities.json](packages/authvora/capabilities.json) and [llms-full.txt](llms-full.txt). The npm package ships this file, the README, `capabilities.json`, and [authvora.integration.json](authvora.integration.json).
 
 ## Start here
 
@@ -17,6 +17,7 @@ Self-hosted identity and tenancy SDK. No AuthVora account and no hosted control 
 - [Performance](docs/performance.md) — single-process SDK timings; not a latency guarantee
 - [Email verification](docs/agents/email-verification.md) — grace, resend, lockout signal
 - [Password reset](docs/agents/password-reset.md) — generic request, single-use confirm, session revoke
+- [Email change](docs/agents/email-change.md) — current address stays until the new one confirms; sessions are revoked
 - [OAuth](docs/agents/oauth.md) — Google, Facebook, GitHub, and Apple; provider and subject
 - [Login methods](docs/agents/login-methods.md) — `AUTHVORA_LOGIN_METHODS` and `GET /v1/login-methods`
 - [Passkeys](docs/agents/passkeys.md) — WebAuthn RP id, origin, and `FakeWebAuthn`
@@ -88,3 +89,4 @@ Decisions below are accepted. Code that contradicts them needs a new ADR.
 - [0023 Invite allowance](adr/0023-invite-allowance.md) — `canInviteMembers` distinguishes a new invite from accepting a pending one
 - [0024 Password hash algorithms](adr/0024-password-hash-algorithms.md) — bcrypt stays the default; Argon2id is opt-in and verified by prefix
 - [0025 JWT signing keys](adr/0025-jwt-signing-keys.md) — HS256 stays the default; EdDSA is opt-in and ids-only
+- [0026 Email change](adr/0026-email-change.md) — the current address stays until the new one confirms

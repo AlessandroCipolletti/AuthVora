@@ -27,6 +27,8 @@ const ROUTES: Record<string, string> = {
   '/v1/me': 'PATCH',
   '/v1/email/confirm': 'POST',
   '/v1/email/resend': 'POST',
+  '/v1/email/change': 'POST',
+  '/v1/email/change/confirm': 'POST',
   '/v1/password/request-reset': 'POST',
   '/v1/password/reset': 'POST',
 }
@@ -148,6 +150,21 @@ async function route(
     const token = accessToken(request, body, transport)
     if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
     return json(await authvora.email.send(token), 200)
+  }
+  if (path === '/v1/email/change') {
+    requireFeature(authvora, 'email-change')
+    const token = accessToken(request, body, transport)
+    if (!token) throw new AuthvoraError('SESSION_EXPIRED', 'Session expired.')
+    const data = record(body)
+    const currentPassword = field(data, 'currentPassword')
+    return json(await authvora.email.requestChange(token, {
+      email: field(data, 'email'),
+      ...(currentPassword ? { currentPassword } : {}),
+    }, context), 200)
+  }
+  if (path === '/v1/email/change/confirm') {
+    requireFeature(authvora, 'email-change')
+    return json(await authvora.email.confirmChange({ token: field(body, 'token') }, context), 200)
   }
   if (path === '/v1/password/request-reset') {
     requireFeature(authvora, 'password-reset')

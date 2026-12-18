@@ -49,6 +49,11 @@ export interface PasswordResetSettings {
   ttlSeconds: number
 }
 
+export interface EmailChangeSettings {
+  ttlHours: number
+  resendCooldownSeconds: number
+}
+
 export interface LoginAbuseSettings {
   maxFailures: number
   windowMinutes: number
@@ -121,6 +126,10 @@ export interface AuthvoraConfigInput {
   passwordReset?: {
     ttlSeconds?: number
   }
+  emailChange?: {
+    ttlHours?: number
+    resendCooldownSeconds?: number
+  }
   loginAbuse?: {
     maxFailures?: number
     windowMinutes?: number
@@ -192,6 +201,7 @@ export interface ResolvedConfig {
   hooks: AuthvoraHooks
   emailVerification: EmailVerificationSettings
   passwordReset: PasswordResetSettings
+  emailChange: EmailChangeSettings
   loginAbuse: LoginAbuseSettings
   skipEmailVerification: boolean
   logAuthEmailsToConsole: boolean
@@ -438,6 +448,17 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const passwordReset: PasswordResetSettings = {
     ttlSeconds: resolveInt(input.passwordReset?.ttlSeconds, undefined, 3600, 60, 604_800, 'password reset TTL'),
   }
+  const emailChange: EmailChangeSettings = {
+    ttlHours: resolveInt(input.emailChange?.ttlHours, undefined, 24, 1, 168, 'email change TTL'),
+    resendCooldownSeconds: resolveInt(
+      input.emailChange?.resendCooldownSeconds,
+      undefined,
+      60,
+      1,
+      86_400,
+      'email change resend cooldown',
+    ),
+  }
   const loginAbuse: LoginAbuseSettings = {
     maxFailures: resolveInt(
       input.loginAbuse?.maxFailures,
@@ -478,8 +499,9 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
   const webhooks = resolveWebhooks(input, env, features, mode)
   const needsVerificationMail = features.includes('email-verification') && !skipEmailVerification && !logAuthEmailsToConsole
   const needsResetMail = features.includes('password-reset') && !logAuthEmailsToConsole
-  if (input.requireMailAdapter !== false && (needsVerificationMail || needsResetMail) && typeof hooks.sendMail !== 'function') {
-    throw new AuthvoraError('INVALID_CONFIG', 'sendMail is required when email verification or password reset is enabled.')
+  const needsChangeMail = features.includes('email-change') && !logAuthEmailsToConsole
+  if (input.requireMailAdapter !== false && (needsVerificationMail || needsResetMail || needsChangeMail) && typeof hooks.sendMail !== 'function') {
+    throw new AuthvoraError('INVALID_CONFIG', 'sendMail is required when email verification, password reset, or email change is enabled.')
   }
   return {
     databaseUrl,
@@ -507,6 +529,7 @@ export function resolveConfig(input: AuthvoraConfigInput, env: NodeJS.ProcessEnv
     hooks,
     emailVerification,
     passwordReset,
+    emailChange,
     loginAbuse,
     skipEmailVerification,
     logAuthEmailsToConsole,

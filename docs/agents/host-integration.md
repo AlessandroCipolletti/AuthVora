@@ -1,6 +1,6 @@
 # Host integration
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are implemented. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md). Login abuse is [login-abuse.md](login-abuse.md). MCP OAuth is [mcp.md](mcp.md). Webhooks are [webhooks.md](webhooks.md). Auth modes are [auth-modes.md](auth-modes.md).
+Password signup, login, email verification, password reset, email change, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are implemented. Do not invent those flows in the host. Enable a feature when it is `tested` in [capabilities.json](capabilities.json). Email verification is [email-verification.md](email-verification.md). Password reset is [password-reset.md](password-reset.md). Email change is [email-change.md](email-change.md). OAuth is [oauth.md](oauth.md). Login methods are [login-methods.md](login-methods.md). Passkeys are [passkeys.md](passkeys.md). TOTP is [totp.md](totp.md). Email OTP is [email-otp.md](email-otp.md). Tenancy is [tenancy.md](tenancy.md). Tenant API keys are [tenant-api-keys.md](tenant-api-keys.md). Account lifecycle is [account-lifecycle.md](account-lifecycle.md). Admin search is [admin-users.md](admin-users.md). Login abuse is [login-abuse.md](login-abuse.md). MCP OAuth is [mcp.md](mcp.md). Webhooks are [webhooks.md](webhooks.md). Auth modes are [auth-modes.md](auth-modes.md).
 
 Migrate before the first signup. Importing the package does not migrate. See [Storage and migrations](../guides/storage-and-migrations.md).
 
@@ -108,6 +108,8 @@ Config on `createAuthvora` wins over the environment.
 | `emailVerification.resendCooldownSeconds` | — | 60 |
 | `emailVerification.tokenTtlHours` | — | 24 |
 | `passwordReset.ttlSeconds` | — | 3600, when `password-reset` is on |
+| `emailChange.ttlHours` | — | 24, when `email-change` is on |
+| `emailChange.resendCooldownSeconds` | — | 60 |
 | `skipEmailVerification` | `AUTHVORA_SKIP_EMAIL_VERIFICATION` | false. Rejected in production |
 | `logAuthEmailsToConsole` | `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE` | false. Rejected in production. Prints the token |
 | `webauthn.rpId` | `AUTHVORA_WEBAUTHN_RP_ID` | unset. Required when `passkey` is listed |
@@ -144,7 +146,7 @@ Copy a mount from `examples/node-sqlite`, `examples/express-minimal`, `examples/
 - Do not ship production login without `login-abuse-protection`. Doctor warns `LOGIN_ABUSE_DISABLED` when it is off.
 - Do not log `AUTHVORA_JWT_SECRET`, `AUTHVORA_JWT_PRIVATE_KEY`, `AUTHVORA_WEBHOOK_ENCRYPTION_KEY`, the TOTP pepper, refresh tokens, OTP codes, endpoint secrets, or passwords. `redactConfig` reports `hasJwtSecret`, `jwtAlg`, `jwtKid`, `hasTotpPepper`, and `hasWebhookEncryptionKey`. It never includes a PEM.
 - Do not treat `emailVerifiedAt: null` as a bug when `email-verification` is off. When it is on, null means the address is not confirmed yet.
-- Do not hand-roll email verification or password reset. Both are `tested`.
+- Do not hand-roll email verification, password reset, or email change. Those features are `tested`.
 - Do not hand-roll Google, Facebook, GitHub, or Apple sign-in. Those features are `tested`.
 - Do not hand-roll passkeys, TOTP, or email OTP. Those features are `tested`.
 - Do not create organization or workspace tables. Use AuthVora tenancy. It is `tested`.

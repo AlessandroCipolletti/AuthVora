@@ -24,6 +24,8 @@ import type {
   AuthvoraUser,
   ChangePasswordInput,
   CreateSessionInput,
+  EmailChangeRequest,
+  EmailChangeRequestResult,
   IssuedSession,
   LoginInput,
   PasswordResetInput,
@@ -93,6 +95,8 @@ export class Authvora {
     send: (accessToken: string) => Promise<VerificationSendResult>
     confirm: (token: string, context?: RequestContext) => Promise<IssuedSession>
     lockoutStatus: (userId: string) => Promise<EmailVerificationStatus>
+    requestChange: (accessToken: string, input: EmailChangeRequest, context?: RequestContext) => Promise<EmailChangeRequestResult>
+    confirmChange: (input: { token: string }, context?: RequestContext) => Promise<{ ok: true }>
   }
 
   readonly password: {
@@ -234,6 +238,8 @@ export class Authvora {
       send: (accessToken) => run((service) => service.sendVerification(accessToken)),
       confirm: (token, context) => run((service) => service.confirmEmail(token, context)),
       lockoutStatus: (userId) => run((service) => service.lockoutStatus(userId)),
+      requestChange: (accessToken, input, context) => run((service) => service.requestEmailChange(accessToken, input, context)),
+      confirmChange: (input, context) => run((service) => service.confirmEmailChange(input, context)),
     }
     this.password = {
       requestReset: (email, context) => run((service) => service.requestPasswordReset(email, context)),

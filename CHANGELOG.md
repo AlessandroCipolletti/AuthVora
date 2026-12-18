@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `email-change` keeps the current address until the new one confirms a single-use token. The current address is notified without a token. Confirm revokes every session. `PATCH /v1/me` still does not write `email`. A data export includes the pending address and not the token.
 - Session tokens stay HS256 unless `jwtAlg` is `EdDSA`. EdDSA uses an Ed25519 private key, publishes public keys at `GET /v1/jwks`, and keeps the same ids-only claims. A previous key that used an explicit id is prefixed with `kid:<id>:`. HS256 returns an empty JWKS and never returns the HMAC secret. One algorithm is active. Changing the algorithm rejects tokens from the other one.
 - Package tests are TypeScript and are typechecked against the published declarations. `pnpm bench` times signup, login, refresh, and `verifyAccess` at bcrypt cost 12. The numbers are in `docs/performance.md` and are not a latency contract.
 - New password hashes stay bcrypt unless `passwordHash` is `argon2id`. Verification follows the stored prefix. Import accepts bcrypt and Argon2id and does not rehash. A successful login upgrades a hash that is not the selected algorithm, or an Argon2id hash below the configured memory or time, when the password fits that algorithm. Checking a stored hash uses that hash's limit: 72 bytes for bcrypt, 256 for Argon2id. `@node-rs/argon2` is optional. Outside test mode the Argon2id floor is 19 MiB and time 2.

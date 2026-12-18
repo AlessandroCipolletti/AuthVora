@@ -907,10 +907,77 @@ async function importExisting() {
   }
 }
 
+async function emailChange() {
+  const mailer = createFakeMailer()
+  const auth = createAuthvora(
+    base({
+      features: ['email-change'],
+      hooks: { sendMail: (message) => mailer.sendMail(message) },
+    }),
+  )
+  try {
+    const handler = createAuthvoraHandler({ authvora: auth })
+    const signup = await handler(
+      new Request('http://127.0.0.1/v1/signup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'ada@example.com',
+          password: 'Password1',
+          acceptedTermsAndPrivacy: true,
+        }),
+      }),
+    )
+    if (signup.status !== 201) throw new Error('signup')
+    const created = await signup.json()
+    const requested = await handler(
+      new Request('http://127.0.0.1/v1/email/change', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${created.accessToken}`,
+        },
+        body: JSON.stringify({ email: 'ada.new@example.com', currentPassword: 'Password1' }),
+      }),
+    )
+    if (requested.status !== 200) throw new Error('request')
+    const token = mailer.messages.find((message) => message.type === 'email_change')?.data.token
+    const notice = mailer.messages.find((message) => message.type === 'email_change_notice')
+    if (!token || !notice || notice.data.token || notice.to !== 'ada@example.com') throw new Error('mail')
+    const confirm = await handler(
+      new Request('http://127.0.0.1/v1/email/change/confirm', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      }),
+    )
+    if (confirm.status !== 200) throw new Error('confirm')
+    const oldLogin = await handler(
+      new Request('http://127.0.0.1/v1/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada@example.com', password: 'Password1' }),
+      }),
+    )
+    if (oldLogin.status === 200) throw new Error('old')
+    const login = await handler(
+      new Request('http://127.0.0.1/v1/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ada.new@example.com', password: 'Password1' }),
+      }),
+    )
+    if (login.status !== 200) throw new Error('login')
+  } finally {
+    await auth.close()
+  }
+}
+
 const scenarios = [
   ['password-signup-login', passwordSignupLogin],
   ['verify-and-login', verifyAndLogin],
   ['request-reset', requestReset],
+  ['email-change', emailChange],
   ['login-methods', loginMethods],
   ['fake-google-login', () => fakeOAuthLogin('google')],
   ['fake-facebook-login', () => fakeOAuthLogin('facebook')],

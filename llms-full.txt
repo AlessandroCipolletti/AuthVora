@@ -5,7 +5,7 @@ Single-file reference for coding agents integrating `authvora` (TypeScript/Node.
 ## Fit / not a fit
 
 - **Good fit**: Self-hosted TypeScript/Node `>=22.13` apps that need users, sessions, selectable login methods, tenants, tenant API keys, an MCP authorization server, or signed webhooks in the host database.
-- **Not a fit**: A hosted identity cloud, login UI components, billing, file upload or processing, SAML, email change, or Discord OAuth.
+- **Not a fit**: A hosted identity cloud, login UI components, billing, file upload or processing, SAML, or Discord OAuth. Email change is `email-change`.
 - **Payvora**: Plans, Stripe, credits, trials, and checkout. Do not import Payvora. Map `accountId` to the AuthVora `tenantId`.
 - **Filevora**: Uploads and processing. Do not import Filevora. Pass the AuthVora user id and tenant id into the host's Filevora authenticate callback.
 
@@ -36,6 +36,7 @@ The repository README is the feature catalog (enablement, routes, methods, stop 
 - **`core`**. Password signup and login, access (1h) and rotating refresh (7d). The default signature is HS256. `AUTHVORA_JWT_ALG=EdDSA` uses an Ed25519 private key. JWT claims are `sub`, `sid`, `use`, `iat`, `exp`, `jti`, optional `amr`, optional `tid`. Verify loads the user. Unknown email and wrong password are both `INVALID_CREDENTIALS`. Cookie mode omits tokens from JSON and requires `X-Authvora-CSRF` on mutations. Routes: `POST /v1/signup`, `/v1/login`, `/v1/logout`, `/v1/refresh`, `/v1/verify`, `PATCH /v1/me`, `GET/DELETE /v1/sessions`, `GET /v1/jwks`.
 - **`email-verification`**. Signup still returns a session. Confirm with the single-use token from `sendMail`. Grace is 24h. Verify stays 200 and sets `emailVerificationLockout`. The host calls `assertEmailVerificationUnlocked`. Production rejects `AUTHVORA_SKIP_EMAIL_VERIFICATION` and `AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE`.
 - **`password-reset`**. Request always returns the same message. Confirm revokes every session. Needs `sendMail`.
+- **`email-change`**. The current address stays until `POST /v1/email/change/confirm`. The token goes only to the new address. Confirm revokes every session. `PATCH /v1/me` does not write `email`.
 - **Login methods**. `GET /v1/login-methods` is what the UI reads. Ids: `password`, `google`, `facebook`, `github`, `apple`, `passkey`, `email_otp`. `totp` is a second factor.
 - **OAuth**. Unique on `(provider, subject)`. Do not link by email. PKCE S256. Apple is `form_post`; the email comes from the identity token. GitHub requires a verified email by default. `createFakeOAuth()` is the test transport. Production rejects it.
 - **`passkeys`**. Needs `AUTHVORA_WEBAUTHN_RP_ID` and `AUTHVORA_WEBAUTHN_ORIGIN`. A passkey does not skip TOTP. Tests use `createFakeWebAuthn({ origin })`.
@@ -50,7 +51,7 @@ The repository README is the feature catalog (enablement, routes, methods, stop 
 - **`webhooks`**. Signed database outbox. `AUTHVORA_WEBHOOK_ENCRYPTION_KEY`. Verify with `verifyWebhookSignature`. Drain with `authvora webhooks deliver`. HTTP admin routes require `isAdmin`. Redis is not required.
 - **Import**. `authvora import users|tenants|members --file` after migrate. Preserves ids and bcrypt or Argon2id hashes. Does not import sessions, plaintext passwords, or token secrets.
 
-Unsupported: `oauth-discord`, `email-change`, `saml-sso`, login UI, a hosted control plane, billing, and a file pipeline.
+Unsupported: `oauth-discord`, `saml-sso`, login UI, a hosted control plane, billing, and a file pipeline.
 
 ## Environment
 

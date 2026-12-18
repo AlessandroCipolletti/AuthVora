@@ -31,6 +31,8 @@ export type {
   CaptchaVerifyInput,
   ChangePasswordInput,
   CreateSessionInput,
+  EmailChangeRequest,
+  EmailChangeRequestResult,
   IssuedSession,
   LoginInput,
   PasswordResetInput,
@@ -64,7 +66,7 @@ export {
 } from '../email/lockout.js'
 export type { EmailVerificationPolicy, EmailVerificationStatus, EmailVerificationSubject } from '../email/lockout.js'
 export { toPayvoraAuthenticate } from '../tenancy/payvora.js'
-export type { AdminUserPage, GdprExport, GdprIdentity } from '../account/types.js'
+export type { AdminUserPage, GdprEmailChange, GdprExport, GdprIdentity } from '../account/types.js'
 export type { ApiKeyMeta, ApiKeyPrincipal, ApiKeyRotation } from '../api-keys/types.js'
 export type {
   InviteStatus,

@@ -7,10 +7,17 @@ export interface GdprIdentity {
   createdAt: string
 }
 
+export interface GdprEmailChange {
+  newEmail: string
+  expiresAt: string
+}
+
 export interface GdprExport {
   user: AuthvoraUser
   sessions: SessionSummary[]
   identities: GdprIdentity[]
+  /** Pending address only. The confirmation token hash is not included. */
+  emailChange: GdprEmailChange | null
 }
 
 export interface AdminUserPage {

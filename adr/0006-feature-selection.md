@@ -45,7 +45,7 @@ v1 feature ids:
 | `mcp-oauth` | MCP OAuth authorization server |
 | `webhooks` | Signed outbound HTTP webhooks |
 
-`oauth-discord`, `email-change`, and `saml-sso` are unsupported in v1. The registry may name them only as unsupported, not as enabled features.
+`oauth-discord` and `saml-sso` are unsupported in v1. The registry may name them only as unsupported, not as enabled features. `email-change` is a feature in [ADR 0026](0026-email-change.md).
 
 Supported database URLs: `sqlite:`, `postgres:` / `postgresql:` (optional `pg`), `mysql:` / `mariadb:` (optional `mysql2`). SQLite prefers optional `better-sqlite3` and falls back to `node:sqlite` with a doctor warning.
 

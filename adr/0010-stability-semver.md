@@ -26,7 +26,7 @@ Semantic versioning does not cover:
 - Internal modules under `src/`
 - Table and index internals beyond the migration contract
 - Human-readable log text
-- Unsupported feature ids (`oauth-discord`, `email-change`, `saml-sso`)
+- Unsupported feature ids (`oauth-discord`, `saml-sso`). `email-change` is [ADR 0026](0026-email-change.md)
 
 Deprecation in `1.x`:
 

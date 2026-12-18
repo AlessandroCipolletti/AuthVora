@@ -86,6 +86,7 @@ A compromised host process or a stolen `AUTHVORA_JWT_SECRET` is outside the libr
 - Passkey strength depends on a correct RP id and origin. Production startup fails when those two values disagree. A pair that agrees and is still wrong for the real site is a host misconfiguration AuthVora cannot detect from outside ([ADR 0016](0016-passkeys.md)).
 - A host that copies bearer tokens into JavaScript-accessible storage accepts XSS theft. Browser hosts should use cookie mode. The library default stays bearer so non-browser clients do not depend on cookies.
 - bcrypt remains the default password hash so existing hashes import. Cost 12 is the bcrypt floor. Argon2id is opt-in ([ADR 0024](0024-password-hash-algorithms.md)). A stored hash is upgraded only on a later successful login.
+- Accounts without a password can start an email change from a live session. The notice to the current address is the control. The confirmation token goes only to the new address ([ADR 0026](0026-email-change.md)). OAuth provider and subject do not change.
 
 ## Consequences
 

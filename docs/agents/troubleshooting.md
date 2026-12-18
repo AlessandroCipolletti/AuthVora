@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | `INVALID_CONFIG` | A config value or `AUTHVORA_*` variable was rejected at startup | Read the message. Production rejects console mail, skipped verification, webhook loopback, a bcrypt cost under 12, Argon2id below 19 MiB or time 2, a missing `@node-rs/argon2` when that algorithm is selected, and an OAuth transport override |
 | `UNKNOWN_FEATURE` | The id is not in the registry | `authvora features list` |
-| `UNSUPPORTED_FEATURE` | `oauth-discord`, `email-change`, or `saml-sso` | Leave it off. Those are not v1 features |
+| `UNSUPPORTED_FEATURE` | `oauth-discord` or `saml-sso` | Leave it off. Those are not v1 features |
+| `INVALID_EMAIL_CHANGE_TOKEN` | The email-change token is missing, expired, or already used | Request a new change. The current address stays until confirm |
 | `FEATURE_DEPENDENCY_MISSING` | `tenant-api-keys` without `tenancy` | `authvora features enable tenant-api-keys --plan` includes `tenancy` |
 | `DATABASE_UNREACHABLE` | The URL did not open, or `pg` / `mysql2` is missing | Fix `AUTHVORA_DATABASE_URL` and install the optional driver |
 | `MIGRATIONS_PENDING` | Baselines or tables are missing | `authvora migrate` or `features enable <id> --apply` |

@@ -80,6 +80,25 @@ export interface PasswordResetRecord {
   expiresAt: string | null
 }
 
+export interface EmailChangeRecord {
+  id: string
+  userId: string
+  newEmail: string
+  tokenHash: string
+  expiresAt: string
+  createdAt: string
+  user?: AuthvoraUser
+}
+
+interface EmailChangeRow {
+  id: string
+  user_id: string
+  new_email: string
+  token_hash: string
+  expires_at: string
+  created_at: string
+}
+
 interface TokenRow extends UserRow {
   email_verification_token_hash: string | null
   email_verification_expires_at: string | null
@@ -100,6 +119,18 @@ export interface NewSession {
 
 function flag(value: unknown): boolean {
   return value === true || value === 1 || value === '1'
+}
+
+function mapEmailChange(row: EmailChangeRow, user?: AuthvoraUser): EmailChangeRecord {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    newEmail: String(row.new_email),
+    tokenHash: String(row.token_hash),
+    expiresAt: String(row.expires_at),
+    createdAt: String(row.created_at),
+    user,
+  }
 }
 
 function text(value: unknown): string | null {
@@ -275,6 +306,54 @@ export class IdentityRepository {
       tokenHash: String(row.password_reset_token_hash),
       expiresAt: text(row.password_reset_expires_at),
     }
+  }
+
+  async findEmailChangeByUser(userId: string): Promise<EmailChangeRecord | undefined> {
+    const row = await this.store.db.get<EmailChangeRow>('SELECT * FROM authvora_email_changes WHERE user_id = ?', [userId])
+    return row ? mapEmailChange(row) : undefined
+  }
+
+  async findEmailChangeByHash(tokenHash: string): Promise<EmailChangeRecord | undefined> {
+    const row = await this.store.db.get<EmailChangeRow>('SELECT * FROM authvora_email_changes WHERE token_hash = ?', [tokenHash])
+    if (!row) return undefined
+    const user = await this.findUserById(row.user_id)
+    if (!user) return undefined
+    return mapEmailChange(row, user)
+  }
+
+  async replaceEmailChange(row: {
+    id: string
+    userId: string
+    newEmail: string
+    tokenHash: string
+    expiresAt: string
+    createdAt: string
+  }): Promise<void> {
+    await this.store.db.run('DELETE FROM authvora_email_changes WHERE user_id = ?', [row.userId])
+    await this.store.db.run(
+      `INSERT INTO authvora_email_changes (id, user_id, new_email, token_hash, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [row.id, row.userId, row.newEmail, row.tokenHash, row.expiresAt, row.createdAt],
+    )
+  }
+
+  async consumeEmailChange(userId: string, tokenHash: string, now: string): Promise<boolean> {
+    const result = await this.store.db.run(
+      'DELETE FROM authvora_email_changes WHERE user_id = ? AND token_hash = ? AND expires_at > ?',
+      [userId, tokenHash, now],
+    )
+    return result.changes === 1
+  }
+
+  async applyEmailChange(userId: string, email: string, verifiedAt: string): Promise<boolean> {
+    const result = await this.store.db.run(
+      `UPDATE authvora_users
+       SET email = ?, email_verified_at = ?, updated_at = ?,
+           email_verification_token_hash = NULL, email_verification_expires_at = NULL, email_verification_sent_at = NULL
+       WHERE id = ? AND disabled = 0 AND blacklisted = 0 AND deleted_at IS NULL`,
+      [email, verifiedAt, verifiedAt, userId],
+    )
+    return result.changes === 1
   }
 
   async activePasswordHash(userId: string): Promise<string | undefined> {

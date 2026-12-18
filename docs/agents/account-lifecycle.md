@@ -10,7 +10,7 @@ These methods are for the host process. They take a user id. HTTP exposes only t
 | `users.blacklist` | Sets `blacklisted` and revokes sessions |
 | `users.softDelete` | Sets `deletedAt`, revokes sessions, emits `user.soft_deleted`, then `onUserDeleted` with `mode: 'soft'` |
 | `users.hardDelete` | Removes that user's AuthVora rows, emits `user.hard_deleted` to `onEvent`, then `onUserDeleted` with `mode: 'hard'` |
-| `users.exportGdpr` | Returns `{ user, sessions, identities }` |
+| `users.exportGdpr` | Returns `{ user, sessions, identities, emailChange }` |
 
 A disabled, blacklisted, or soft-deleted user cannot sign in. A still-valid token for a revoked session is `SESSION_REVOKED`. A correct password is `ACCOUNT_DISABLED`. Soft delete keeps the email, so a new signup with that address is `EMAIL_IN_USE`. Calling disable, blacklist, or soft delete again is `{ ok: true }` and does not emit a second event.
 
@@ -22,7 +22,7 @@ Hard delete removes the user, passwords, sessions, OAuth identities, passkeys, T
 
 `GET /v1/me/export` exports the signed-in user. The body is the same as `users.exportGdpr`.
 
-`user` is the profile, including the disabled, deleted, and blacklist flags. `sessions` are id, expiry, ip, user agent, label, and timestamps. `identities` are OAuth provider, subject, email, and `createdAt` when that table exists, otherwise `[]`. The export does not include password hashes, token hashes, API key secrets, TOTP secrets, or host product rows.
+`user` is the profile, including the disabled, deleted, and blacklist flags. `sessions` are id, expiry, ip, user agent, label, and timestamps. `identities` are OAuth provider, subject, email, and `createdAt` when that table exists, otherwise `[]`. `emailChange` is `{ newEmail, expiresAt }` while a change is pending, and `null` otherwise. It does not include the confirmation token. The export does not include password hashes, token hashes, API key secrets, TOTP secrets, or host product rows.
 
 The feature off response is `FEATURE_DISABLED` (404).
 

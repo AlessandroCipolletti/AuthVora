@@ -124,7 +124,7 @@ export function initCommand(options: {
     manualSteps: [
       'Set AUTHVORA_DATABASE_URL',
       'Replace the sample AUTHVORA_JWT_SECRET. Doctor treats that sample as a weak secret',
-      'Pass sendMail from the host when email verification, password reset, or email OTP is enabled',
+      'Pass sendMail from the host when email verification, password reset, email change, or email OTP is enabled',
       'Run authvora migrate',
       'Run authvora doctor --json',
       'Do not set AUTHVORA_SKIP_EMAIL_VERIFICATION or AUTHVORA_LOG_AUTH_EMAILS_TO_CONSOLE in production',
@@ -216,7 +216,7 @@ Start at docs/agents/host-integration.md in the AuthVora repository, then llms.t
 3. Run \`authvora migrate\`.
 4. Run \`authvora doctor --json\` before serving traffic.
 
-AuthVora, Payvora, and Filevora are separate packages. They can share a database URL because their tables use different prefixes. Pass \`sendMail\` from the host when email verification, password reset, or email OTP is enabled. Browser hosts use \`authMode: 'cookie'\` and send \`X-Authvora-CSRF\`.
+AuthVora, Payvora, and Filevora are separate packages. They can share a database URL because their tables use different prefixes. Pass \`sendMail\` from the host when email verification, password reset, email change, or email OTP is enabled. Browser hosts use \`authMode: 'cookie'\` and send \`X-Authvora-CSRF\`.
 `
 
 function hostExample(framework: InitRecipe | AppFramework): string {
@@ -236,7 +236,7 @@ import { createAuthvoraHandler } from 'authvora/http'
 
 // ${mount}
 // Run authvora migrate before the first signup. autoMigrate stays false.
-// Pass sendMail when email verification, password reset, or email OTP is enabled.
+// Pass sendMail when email verification, password reset, email change, or email OTP is enabled.
 // Browser hosts should set authMode to cookie and send X-Authvora-CSRF.
 // Do not import Payvora or Filevora here. Mount those SDKs on their own routes.
 

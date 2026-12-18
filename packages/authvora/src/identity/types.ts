@@ -106,6 +106,8 @@ export type AuthvoraEventName =
   | 'session.revoked'
   | 'password.changed'
   | 'email.verified'
+  | 'email.change_requested'
+  | 'email.changed'
   | 'password.reset_requested'
   | 'oauth.linked'
   | 'oauth.unlinked'
@@ -172,13 +174,22 @@ export interface McpScopesInput {
   requested: readonly string[]
 }
 
-export type AuthvoraMailType = 'email_verification' | 'email_verified' | 'password_reset' | 'email_otp' | 'tenant_invite'
+export type AuthvoraMailType =
+  | 'email_verification'
+  | 'email_verified'
+  | 'email_change'
+  | 'email_change_notice'
+  | 'password_reset'
+  | 'email_otp'
+  | 'tenant_invite'
 
 export interface AuthvoraMailData {
   firstName: string | null
   lastName: string | null
   token?: string
   expiresAt?: string
+  /** Set on the current-address notice. That message has no token and no link. */
+  newEmail?: string
   tenantName?: string
 }
 
@@ -191,6 +202,16 @@ export interface AuthvoraMail {
 
 export interface VerificationSendResult {
   message: string
+  retryAfterSeconds: number
+}
+
+export interface EmailChangeRequest {
+  email: string
+  currentPassword?: string
+}
+
+export interface EmailChangeRequestResult {
+  ok: true
   retryAfterSeconds: number
 }
 

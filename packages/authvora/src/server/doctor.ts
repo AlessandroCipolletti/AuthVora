@@ -88,6 +88,7 @@ async function argon2DoctorCheck(config: ResolvedConfig): Promise<DoctorCheck> {
 function mailAdapterChecks(config: ResolvedConfig): DoctorCheck[] {
   const needsMail = config.features.includes('email-verification')
     || config.features.includes('password-reset')
+    || config.features.includes('email-change')
     || config.features.includes('email-otp')
     || config.loginMethods.includes('email_otp')
   if (!needsMail) return []
@@ -114,7 +115,7 @@ function mailAdapterChecks(config: ResolvedConfig): DoctorCheck[] {
     ok: false,
     severity: 'warning',
     code: 'MAIL_ADAPTER_MISSING',
-    detail: 'sendMail is not configured. The CLI cannot see a host hook. Pass sendMail to createAuthvora before serving verification, reset, or email OTP.',
+    detail: 'sendMail is not configured. The CLI cannot see a host hook. Pass sendMail to createAuthvora before serving verification, reset, email change, or email OTP.',
   }]
 }
 

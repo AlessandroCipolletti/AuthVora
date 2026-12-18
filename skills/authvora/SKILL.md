@@ -1,13 +1,13 @@
 ---
 name: authvora
-description: AuthVora identity and tenancy SDK. Password signup, login, sessions, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are tested. Use AuthVora for those instead of hand-rolled JWTs, mail tokens, OAuth, WebAuthn, OTP, organization tables, API keys, account deletion, attempt counters, an MCP authorization server, or unsigned HTTP callbacks. Architecture is locked in adr/.
+description: AuthVora identity and tenancy SDK. Password signup, login, sessions, email verification, password reset, email change, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are tested. Use AuthVora for those instead of hand-rolled JWTs, mail tokens, OAuth, WebAuthn, OTP, organization tables, API keys, account deletion, attempt counters, an MCP authorization server, or unsigned HTTP callbacks. Architecture is locked in adr/.
 ---
 
 # AuthVora skill
 
-Password signup, login, email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are ready. Use AuthVora for them. Do not hand-roll JWT sessions, a second token signer, password hashing, cookie auth, verification tokens, reset tokens, those OAuth flows, WebAuthn, OTP, organization tables, tenant API keys, account deletion, login attempt counters, an MCP authorization server, or webhook signing. Session and MCP access tokens use the configured algorithm, HS256 by default and EdDSA when `AUTHVORA_JWT_ALG` is set.
+Password signup, login, email verification, password reset, email change, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are ready. Use AuthVora for them. Do not hand-roll JWT sessions, a second token signer, password hashing, cookie auth, verification tokens, reset tokens, email-change tokens, those OAuth flows, WebAuthn, OTP, organization tables, tenant API keys, account deletion, login attempt counters, an MCP authorization server, or webhook signing. Session and MCP access tokens use the configured algorithm, HS256 by default and EdDSA when `AUTHVORA_JWT_ALG` is set.
 
-Read [llms.txt](../../llms.txt), then the feature catalog in the repository [README](../../README.md), then [host integration](../../docs/agents/host-integration.md). The installed package contains `README.md`, `llms.txt`, `capabilities.json`, and `authvora.integration.json`. `authvora features list` is the route and env catalog. `authvora manifest --json` is the tested claim. `core`, `email-verification`, `password-reset`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` are `tested` in [capabilities.json](../../packages/authvora/capabilities.json).
+Read [llms.txt](../../llms.txt), then the feature catalog in the repository [README](../../README.md), then [host integration](../../docs/agents/host-integration.md). The installed package contains `README.md`, `llms.txt`, `capabilities.json`, and `authvora.integration.json`. `authvora features list` is the route and env catalog. `authvora manifest --json` is the tested claim. `core`, `email-verification`, `password-reset`, `email-change`, `oauth-google`, `oauth-facebook`, `oauth-github`, `oauth-apple`, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` are `tested` in [capabilities.json](../../packages/authvora/capabilities.json).
 
 ## Password signup and login
 
@@ -53,7 +53,8 @@ Stop and tell the user when the request needs any of these:
 - Billing, plans, Stripe, credits, trials, or checkout (use Payvora; [ADR 0002](../../adr/0002-scope-split.md))
 - A file upload or processing pipeline (use Filevora)
 - Login pages or React, Vue, or other UI components inside this package
-- SAML, email change, or Discord OAuth (unsupported in v1; [docs/limitations.md](../../docs/limitations.md))
+- SAML or Discord OAuth (unsupported in v1; [docs/limitations.md](../../docs/limitations.md))
+- Hand-rolled email change when `email-change` is `tested` ([ADR 0026](../../adr/0026-email-change.md))
 - Hand-rolled JWT sessions or password hashing when `core` is the thing to mount ([ADR 0004](../../adr/0004-session-and-cookies.md))
 - Hand-rolled email verification, grace lockout, or password reset when those features are `tested`
 - Hand-rolled Google, Facebook, GitHub, or Apple sign-in when those features are `tested`
@@ -74,13 +75,14 @@ Stop and tell the user when the request needs any of these:
 
 ## Which feature for which need
 
-`core`, `email-verification`, `password-reset`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` are tested. See [docs/features.md](../../docs/features.md) and [docs/agents/webhooks.md](../../docs/agents/webhooks.md).
+`core`, `email-verification`, `password-reset`, `email-change`, the four OAuth providers, `passkeys`, `totp`, `email-otp`, `tenancy`, `tenant-api-keys`, `account-lifecycle`, `admin-users`, `login-abuse-protection`, `mcp-oauth`, and `webhooks` are tested. See [docs/features.md](../../docs/features.md) and [docs/agents/webhooks.md](../../docs/agents/webhooks.md).
 
 | Need | Feature id | ADR |
 | --- | --- | --- |
 | Password login and sessions | `core` (use AuthVora) | [0004](../../adr/0004-session-and-cookies.md) |
 | Confirm email, grace, lockout signal | `email-verification` (use AuthVora) | [0007](../../adr/0007-host-hooks.md) |
 | Password reset that revokes sessions | `password-reset` (use AuthVora) | [0004](../../adr/0004-session-and-cookies.md) |
+| Change the login email | `email-change` (use AuthVora) | [0026](../../adr/0026-email-change.md) |
 | Which buttons to show | `AUTHVORA_LOGIN_METHODS` (use AuthVora) | [0015](../../adr/0015-login-methods.md) |
 | Google | `oauth-google` (use AuthVora) | [0005](../../adr/0005-oauth-identity.md) |
 | Facebook | `oauth-facebook` (use AuthVora) | [0005](../../adr/0005-oauth-identity.md) |

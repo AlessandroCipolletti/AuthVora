@@ -12,7 +12,7 @@ export async function deliverMail(config: ResolvedConfig, message: AuthvoraMail)
     return
   }
   if (!config.hooks.sendMail) {
-    throw new AuthvoraError('INVALID_CONFIG', 'sendMail is required when email verification or password reset is enabled.')
+    throw new AuthvoraError('INVALID_CONFIG', 'sendMail is required when email verification, password reset, or email change is enabled.')
   }
   try {
     await config.hooks.sendMail(message)

@@ -17,6 +17,11 @@
       "tests": ["password-reset.test.ts"]
     },
     {
+      "id": "email-change",
+      "status": "tested",
+      "tests": ["email-change.test.ts"]
+    },
+    {
       "id": "oauth-google",
       "status": "tested",
       "tests": ["oauth.test.ts"]

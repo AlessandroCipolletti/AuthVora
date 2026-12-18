@@ -4,7 +4,7 @@ AuthVora is a self-hosted TypeScript SDK for identity and tenancy. Users, sessio
 
 Your application keeps the product, the UI, and the mail transport. AuthVora keeps passwords, sessions, login methods, tenants, and the signed callbacks those features emit.
 
-`core` password signup and sessions are always on. Email verification, password reset, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are `tested`. Status lives in [packages/authvora/capabilities.json](packages/authvora/capabilities.json). This README is the implementation catalog. The capability file is the claim.
+`core` password signup and sessions are always on. Email verification, password reset, email change, Google, Facebook, GitHub, and Apple sign-in, passkeys, TOTP, email OTP, tenancy, tenant API keys, account lifecycle, admin user search, login abuse protection, MCP OAuth, and signed webhooks are `tested`. Status lives in [packages/authvora/capabilities.json](packages/authvora/capabilities.json). This README is the implementation catalog. The capability file is the claim.
 
 The npm package ships this README, `llms.txt`, `capabilities.json`, and `authvora.integration.json` next to `package.json`. Inside an install, those four names are siblings. `authvora features list` prints tables, routes, events, config keys, and env keys from the registry. `authvora manifest --json` prints which features are `tested`.
 
@@ -43,7 +43,7 @@ CI and `pnpm test` use in-memory SQLite only. For optional Postgres or MySQL on 
 
 **Install AuthVora when** a Node app needs password signup and sessions, email verification, password reset, Google, Facebook, GitHub, or Apple sign-in, passkeys, TOTP, email OTP, tenants and invites, a tenant API key, account disable or GDPR export, platform-admin user search, database login limits, an MCP OAuth authorization server, or signed webhooks, and those rows should live in the host database.
 
-**Do not install AuthVora when** the host needs a hosted identity cloud, login-page components, billing, a file pipeline, SAML, email change, or Discord OAuth. Plans and Stripe belong to Payvora. Uploads belong to Filevora. Screens belong to the host.
+**Do not install AuthVora when** the host needs a hosted identity cloud, login-page components, billing, a file pipeline, SAML, or Discord OAuth. Plans and Stripe belong to Payvora. Uploads belong to Filevora. Screens belong to the host.
 
 [packages/authvora/capabilities.json](packages/authvora/capabilities.json) is the source of truth for what is `tested`. Decision guide: [docs/agents/decision-guide.md](docs/agents/decision-guide.md). Limits: [docs/limitations.md](docs/limitations.md).
 
@@ -137,7 +137,7 @@ Runnable mounts: [examples/node-sqlite](examples/node-sqlite/README.md), [exampl
 | `authvora features enable <id> --apply` | Migrates that id and its `requires` dependencies, then prints the `AUTHVORA_FEATURES` line |
 | `authvora features disable <id> --apply` | Rejected. Disable does not drop tables. Remove the id from `AUTHVORA_FEATURES` when the plan says `blocked` is false |
 
-`authvora features list` prints the registry with no database. `authvora manifest --json` prints [capabilities.json](packages/authvora/capabilities.json). Unknown ids, including `oauth-discord`, `email-change`, and `saml-sso`, fail startup.
+`authvora features list` prints the registry with no database. `authvora manifest --json` prints [capabilities.json](packages/authvora/capabilities.json). Unknown ids, including `oauth-discord` and `saml-sso`, fail startup. `email-change` is a tested feature.
 
 Config on `createAuthvora` wins over the environment. `oauth: {}`, `webauthn: {}`, `mcp: {}`, and `webhooks: {}` replace those environment variables, including with an empty object.
 
@@ -182,6 +182,14 @@ Enable with `features: ['password-reset']`. `POST /v1/password/request-reset` al
 Routes: `POST /v1/password/request-reset` `{ email }`, `POST /v1/password/reset` `{ token, password }`.
 
 [Password reset](docs/agents/password-reset.md) · recipe `request-reset`
+
+### `email-change`
+
+Enable with `features: ['email-change']`. The current address stays the login identifier until `POST /v1/email/change/confirm`. A password account must send `currentPassword`. Passkey-only and OAuth-only accounts may start from a live session. The token goes only to the new address. The current address gets a notice with no token and no link. Confirm sets `emailVerifiedAt`, clears any verification token, and revokes every session. `PATCH /v1/me` never writes `email`. OAuth provider and subject stay the same.
+
+Routes: `POST /v1/email/change` `{ email, currentPassword? }`, `POST /v1/email/change/confirm` `{ token }`.
+
+[Email change](docs/agents/email-change.md) · [ADR 0026](adr/0026-email-change.md) · recipe `email-change`
 
 ### Login methods
 
@@ -265,7 +273,7 @@ Routes: `POST /v1/tenants/:id/api-keys/rotate`, `GET /v1/tenants/:id/api-keys`.
 
 ### `account-lifecycle`
 
-Enable `account-lifecycle`. There is no new table. Disable, blacklist, soft delete, and hard delete are host-process methods on `users`. HTTP exposes `GET /v1/me/export`, which returns `{ user, sessions, identities }` and omits password hashes, token hashes, API key secrets, and TOTP secrets.
+Enable `account-lifecycle`. There is no new table. Disable, blacklist, soft delete, and hard delete are host-process methods on `users`. HTTP exposes `GET /v1/me/export`, which returns `{ user, sessions, identities, emailChange }` and omits password hashes, token hashes, API key secrets, and TOTP secrets. `emailChange` is the pending address, or `null`.
 
 A disabled, blacklisted, or soft-deleted user cannot sign in. Soft delete keeps the email, so a new signup with that address is `EMAIL_IN_USE`. Hard delete removes that user's AuthVora rows. If they founded a tenant that still has another member, hard delete throws `INVALID_INPUT` and changes nothing. Transfer the founder first. Cancel billing in `onUserDeleted`. AuthVora does not call Payvora.
 
@@ -329,7 +337,7 @@ Routes: `GET` and `POST /v1/webhooks/endpoints`, `PATCH` and `DELETE /v1/webhook
 
 ### Unsupported in v1
 
-`oauth-discord`, `email-change`, and `saml-sso` are not rows a host can enable. Email is immutable after signup. There is no login UI, no hosted control plane, no billing, and no file pipeline. New passwords default to bcrypt. Argon2id is opt-in and is accepted on import. Access tokens default to HS256. EdDSA is opt-in. [docs/limitations.md](docs/limitations.md)
+`oauth-discord` and `saml-sso` are not rows a host can enable. Email changes when `email-change` is on, and only after the new address confirms. There is no login UI, no hosted control plane, no billing, and no file pipeline. New passwords default to bcrypt. Argon2id is opt-in and is accepted on import. Access tokens default to HS256. EdDSA is opt-in. [docs/limitations.md](docs/limitations.md)
 
 ## Library methods
 
@@ -368,6 +376,10 @@ Call these in process from `createAuthvora()`. You do not need the HTTP handler.
 **`email.send(accessToken)`** resends. Too soon is `RESEND_COOLDOWN`.
 
 **`email.lockoutStatus(userId)`** returns `{ lockout, hoursRemaining }`.
+
+**`email.requestChange(accessToken, { email, currentPassword? })`** stores one pending change. The token goes to the new address. The current address gets a notice with no token. Needs `email-change`.
+
+**`email.confirmChange({ token })`** writes the new address, marks it verified, and revokes every session. It does not mint a session.
 
 **`password.requestReset(email, context?)`** returns `{ message }` for every input.
 
@@ -454,6 +466,8 @@ Cookie and `both` mutations require `X-Authvora-CSRF`, except `POST /v1/oauth/:p
 | `GET` | `/v1/health` | 200 `{ ok, checks }`, or 503 when an error check fails. No session |
 | `POST` | `/v1/email/confirm` | 200 session. Requires `email-verification` |
 | `POST` | `/v1/email/resend` | 200 `{ message, retryAfterSeconds }` |
+| `POST` | `/v1/email/change` | 200 `{ ok: true, retryAfterSeconds }`. Requires `email-change` |
+| `POST` | `/v1/email/change/confirm` | 200 `{ ok: true }` |
 | `POST` | `/v1/password/request-reset` | 200 `{ message }` for every email. Requires `password-reset` |
 | `POST` | `/v1/password/reset` | 200 `{ ok: true }` |
 | `GET` | `/v1/oauth/:provider/status` | 200 `{ provider, enabled, configured }` |
@@ -488,7 +502,7 @@ Cookie and `both` mutations require `X-Authvora-CSRF`, except `POST /v1/oauth/:p
 | `POST` | `/v1/tenants/:id/transfer-founder` | 200 tenant access |
 | `POST` | `/v1/tenants/:id/api-keys/rotate` | 200 metadata plus `apiKey` once. Requires `tenant-api-keys` |
 | `GET` | `/v1/tenants/:id/api-keys` | 200 metadata, never the key |
-| `GET` | `/v1/me/export` | 200 `{ user, sessions, identities }`. Requires `account-lifecycle` |
+| `GET` | `/v1/me/export` | 200 `{ user, sessions, identities, emailChange }`. Requires `account-lifecycle` |
 | `GET` | `/v1/admin/users` | 200 `{ users, nextCursor }`. Requires `admin-users` and `isAdmin` |
 | `GET` | `/v1/admin/users/:id` | 200 user |
 | `GET` | `/.well-known/oauth-authorization-server` | 200 discovery. Requires `mcp-oauth` |
@@ -580,6 +594,7 @@ Start at [llms.txt](llms.txt). Trust [capabilities.json](packages/authvora/capab
 - [Decision guide](docs/agents/decision-guide.md)
 - [Email verification](docs/agents/email-verification.md)
 - [Password reset](docs/agents/password-reset.md)
+- [Email change](docs/agents/email-change.md)
 - [OAuth](docs/agents/oauth.md)
 - [Login methods](docs/agents/login-methods.md)
 - [Passkeys](docs/agents/passkeys.md)
@@ -613,7 +628,7 @@ authvora features list
 import { readManifest } from 'authvora/manifest'
 ```
 
-Stop when the request needs a hosted AuthVora cloud, billing, a file pipeline, login UI inside this package, SAML, email change, Discord OAuth, or a second copy of a `tested` flow. Architecture that is already accepted lives in `adr/`. Change it with a new ADR.
+Stop when the request needs a hosted AuthVora cloud, billing, a file pipeline, login UI inside this package, SAML, Discord OAuth, or a second copy of a `tested` flow. Do not hand-roll email change. Architecture that is already accepted lives in `adr/`. Change it with a new ADR.
 
 ## Develop this repository
 

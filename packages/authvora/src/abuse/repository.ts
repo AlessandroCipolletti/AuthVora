@@ -1,6 +1,6 @@
 import type { AuthvoraStore } from '../storage/store.js'
 
-export type AbuseAction = 'login' | 'password_reset' | 'otp'
+export type AbuseAction = 'login' | 'password_reset' | 'otp' | 'email_change'
 
 export interface AttemptRow {
   key: string
@@ -28,7 +28,7 @@ export class AuthAttemptRepository {
       [key, action],
     )
     if (!row) return undefined
-    if (row.action !== 'login' && row.action !== 'password_reset' && row.action !== 'otp') return undefined
+    if (row.action !== 'login' && row.action !== 'password_reset' && row.action !== 'otp' && row.action !== 'email_change') return undefined
     return {
       key: row.attempt_key,
       action: row.action,

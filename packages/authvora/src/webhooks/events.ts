@@ -12,6 +12,8 @@ const EVENTS: Record<AuthvoraEventName, 'deliver' | 'lifecycle'> = {
   'session.revoked': 'deliver',
   'password.changed': 'deliver',
   'email.verified': 'deliver',
+  'email.change_requested': 'deliver',
+  'email.changed': 'deliver',
   'password.reset_requested': 'deliver',
   'oauth.linked': 'deliver',
   'oauth.unlinked': 'deliver',

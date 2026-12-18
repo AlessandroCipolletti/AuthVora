@@ -32,7 +32,7 @@ Returns the user, including disabled users, or `null`.
 
 ### `users.disable(userId, context?)`, `users.blacklist(userId, context?)`, `users.softDelete(userId, context?)`, `users.hardDelete(userId, context?)`, `users.exportGdpr(userId)`
 
-Present on every instance. Calls throw `FEATURE_DISABLED` until `account-lifecycle` is enabled. See [Account lifecycle](../agents/account-lifecycle.md).
+Present on every instance. Calls throw `FEATURE_DISABLED` until `account-lifecycle` is enabled. `exportGdpr` adds `emailChange` with the pending address and no token, or `null`. See [Account lifecycle](../agents/account-lifecycle.md).
 
 ## `sessions`
 
@@ -72,7 +72,7 @@ Revokes that session when it belongs to `userId`. Another user's session is `NOT
 
 ## `email`
 
-Present on every instance. Calls throw `FEATURE_DISABLED` until `email-verification` is enabled. See [Email verification](../agents/email-verification.md).
+Present on every instance. `send`, `confirm`, and `lockoutStatus` throw `FEATURE_DISABLED` until `email-verification` is enabled. `requestChange` and `confirmChange` throw `FEATURE_DISABLED` until `email-change` is enabled. See [Email verification](../agents/email-verification.md) and [Email change](../agents/email-change.md).
 
 ### `email.confirm(token, context?)`
 
@@ -85,6 +85,14 @@ Sends another verification message for the access token's user. Returns `{ messa
 ### `email.lockoutStatus(userId)`
 
 Returns `{ lockout, hoursRemaining }` using the configured grace and `now`.
+
+### `email.requestChange(accessToken, { email, currentPassword? }, context?)`
+
+Stores one pending change and sends the token to the new address. The current address gets a notice with no token. A password account must send `currentPassword`. Returns `{ ok: true, retryAfterSeconds }`.
+
+### `email.confirmChange({ token }, context?)`
+
+Writes `authvora_users.email`, sets `emailVerifiedAt`, clears any verification token, deletes the pending row, and revokes every session. Returns `{ ok: true }`. It does not mint a session.
 
 `isEmailVerificationLockout(user, { graceHours }, now?)` and `assertEmailVerificationUnlocked(user, { graceHours }, now?)` are pure helpers. The assert throws `EMAIL_NOT_VERIFIED_LOCKOUT`.
 

@@ -57,7 +57,8 @@ export class AccountService {
       if (!user) throw new AuthvoraError('USER_NOT_FOUND', 'User not found.')
       const sessions = await this.users.listForUser(id)
       const identities = await this.#identities(id)
-      return { user, sessions, identities }
+      const emailChange = await this.#emailChange(id)
+      return { user, sessions, identities, emailChange }
     } catch (error) {
       rethrowAccount(error)
     }
@@ -219,6 +220,13 @@ export class AccountService {
     const verified = await this.identity.verifyAccess(accessToken)
     if (!verified.user.isAdmin) throw new AuthvoraError('ADMIN_REQUIRED', 'Admin access is required.')
     return verified.user
+  }
+
+  async #emailChange(userId: string): Promise<GdprExport['emailChange']> {
+    if (!this.config.features.includes('email-change')) return null
+    const pending = await this.users.findEmailChangeByUser(userId)
+    if (!pending) return null
+    return { newEmail: pending.newEmail, expiresAt: pending.expiresAt }
   }
 
   async #identities(userId: string): Promise<GdprIdentity[]> {

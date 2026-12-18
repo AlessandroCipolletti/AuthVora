@@ -1,6 +1,7 @@
 export const FEATURE_IDS = [
   'email-verification',
   'password-reset',
+  'email-change',
   'oauth-google',
   'oauth-facebook',
   'oauth-github',
@@ -19,7 +20,7 @@ export const FEATURE_IDS = [
 
 export type FeatureId = (typeof FEATURE_IDS)[number]
 
-export const UNSUPPORTED_FEATURE_IDS = ['oauth-discord', 'email-change', 'saml-sso'] as const
+export const UNSUPPORTED_FEATURE_IDS = ['oauth-discord', 'saml-sso'] as const
 
 export const LOGIN_METHODS = ['password', 'google', 'facebook', 'github', 'apple', 'passkey', 'email_otp'] as const
 
@@ -245,6 +246,18 @@ export const FEATURES: Record<FeatureId, FeatureDefinition> = {
     env: [],
     capabilities: ['password-reset'],
     docs: 'docs/agents/password-reset.md',
+  }),
+  'email-change': feature({
+    id: 'email-change',
+    summary: 'Pending email change. The current address stays until the new one confirms a single-use token.',
+    requires: { all: [], any: [] },
+    tables: ['authvora_email_changes'],
+    routes: ['POST /v1/email/change', 'POST /v1/email/change/confirm'],
+    events: ['email.change_requested', 'email.changed'],
+    config: ['emailChange.ttlHours', 'emailChange.resendCooldownSeconds'],
+    env: [],
+    capabilities: ['email-change'],
+    docs: 'docs/agents/email-change.md',
   }),
   'oauth-google': feature({
     id: 'oauth-google',

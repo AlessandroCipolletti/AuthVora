@@ -8,9 +8,11 @@
 | `user.updated` | Profile committed | `fields` |
 | `session.created` | Signup, login, OAuth exchange, email confirm, or `sessions.create` | `sessionId` |
 | `session.refreshed` | Refresh rotated | `sessionId` |
-| `session.revoked` | Logout, refresh reuse, revoke, password change, password reset, disable, blacklist, or soft delete | `sessionId` when one session, `reason` |
+| `session.revoked` | Logout, refresh reuse, revoke, password change, password reset, email change, disable, blacklist, or soft delete | `sessionId` when one session, `reason` |
 | `password.changed` | Password change or a successful reset | — |
 | `email.verified` | First successful email confirm | — |
+| `email.change_requested` | A pending email change was stored | No token |
+| `email.changed` | Confirm wrote the new address | `email` |
 | `password.reset_requested` | A reset link was stored for an account | — |
 | `oauth.linked` | An OAuth identity row was inserted | `provider` |
 | `oauth.unlinked` | An OAuth identity row was removed | `provider` |

@@ -30,7 +30,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `USER_NOT_FOUND` | 404 | Admin get was asked for an unknown user id |
 | `METHOD_NOT_ALLOWED` | 405 | Path exists with a different method |
 | `NOT_IMPLEMENTED` | 501 | Unfinished entry points |
-| `FEATURE_DISABLED` | 404 | Email verification, password reset, passkeys, email OTP, TOTP, tenancy, tenant API keys, account lifecycle, admin search, MCP OAuth, or webhooks was called while that feature is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
+| `FEATURE_DISABLED` | 404 | Email verification, password reset, email change, passkeys, email OTP, TOTP, tenancy, tenant API keys, account lifecycle, admin search, MCP OAuth, or webhooks was called while that feature is off. A `PATCH /v1/me` body that contains `email` uses this code when `email-change` is off. TOTP enroll also returns this when policy is `off`. A signup `inviteToken` while tenancy is off uses this code |
 | `WEBHOOK_URL_REJECTED` | 400 | The webhook URL is not an allowed public https target, or loopback was requested without the flag |
 | `WEBHOOK_NOT_FOUND` | 404 | Webhook endpoint id is missing or unknown |
 | `WEBHOOK_KEY_MISSING` | 500 | `webhooks` needs `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` and it is unset |
@@ -43,6 +43,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `RESEND_COOLDOWN` | 429 | Verification mail was sent too recently. `retryAfterSeconds` is on the error and the HTTP body, and HTTP sets `Retry-After` |
 | `INVALID_VERIFICATION_TOKEN` | 400 | Confirm token is missing, unknown, expired, or already used |
 | `INVALID_RESET_TOKEN` | 400 | Reset token is missing, unknown, expired, or already used |
+| `INVALID_EMAIL_CHANGE_TOKEN` | 400 | Email-change token is missing, unknown, expired, or already used |
 | `EMAIL_SEND_FAILED` | 502 | `sendMail` threw during signup or resend. A throw during password-reset request is not returned; the generic success body is |
 | `OAUTH_STATE_INVALID` | 400 | State is missing, unknown, expired, already used, or for another provider |
 | `OAUTH_CODE_INVALID` | 400 | Exchange code or provider code is missing, unknown, or expired |
@@ -74,7 +75,7 @@ AuthVora throws `AuthvoraError` with a stable `code`, a short `message`, and opt
 | `UNSUPPORTED_DATABASE` | 400 | The database URL scheme is not sqlite, postgres, postgresql, mysql, or mariadb, or a sqlite URL has no file path |
 | `STORAGE_DRIVER_MISSING` | 500 | The optional database package is not installed: `better-sqlite3`, `pg`, or `mysql2` |
 | `UNKNOWN_FEATURE` | 400 | The feature id is not in the registry |
-| `UNSUPPORTED_FEATURE` | 400 | The id is `oauth-discord`, `email-change`, or `saml-sso` |
+| `UNSUPPORTED_FEATURE` | 400 | The id is `oauth-discord` or `saml-sso` |
 | `FEATURE_DEPENDENCY_MISSING` | 400 | A selected feature requires another feature that is off. `tenant-api-keys` requires `tenancy` |
 
 Import uses codes that already exist. `INVALID_INPUT` is a bad file, a session field, a plaintext password, a hash that is not bcrypt or Argon2id, or an OAuth row without a subject. `EMAIL_IN_USE` means that email belongs to a different id. `OAUTH_IDENTITY_IN_USE` means that provider subject belongs to another user. `FEATURE_DISABLED` means tenants, members, or OAuth identities need a feature that is off. `MIGRATIONS_PENDING` means `authvora migrate` has not created the tables. `TENANT_NOT_FOUND` means a membership names an unknown tenant. Import does not add error codes.

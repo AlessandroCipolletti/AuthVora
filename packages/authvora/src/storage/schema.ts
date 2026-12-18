@@ -441,3 +441,23 @@ CREATE INDEX IF NOT EXISTS idx_authvora_webhook_deliveries_due ON authvora_webho
 export function webhooksSchemaSql(dialect: SchemaDialect): string {
   return dialectSql(WEBHOOKS_SCHEMA_SQL, dialect)
 }
+
+/**
+ * One pending email change per user. The token is a SHA-256 hash.
+ * The current address on authvora_users stays until confirm deletes this row.
+ */
+export const EMAIL_CHANGE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS authvora_email_changes (
+  id VARCHAR(128) PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL UNIQUE,
+  new_email VARCHAR(320) NOT NULL,
+  token_hash VARCHAR(128) NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES authvora_users (id) ON DELETE CASCADE
+);
+`
+
+export function emailChangeSchemaSql(dialect: SchemaDialect): string {
+  return dialectSql(EMAIL_CHANGE_SCHEMA_SQL, dialect)
+}

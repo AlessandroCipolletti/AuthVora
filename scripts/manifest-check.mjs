@@ -8,6 +8,7 @@ const agentDocs = [
   'docs/agents/host-integration.md',
   'docs/agents/email-verification.md',
   'docs/agents/password-reset.md',
+  'docs/agents/email-change.md',
   'docs/agents/oauth.md',
   'docs/agents/login-methods.md',
   'docs/agents/passkeys.md',

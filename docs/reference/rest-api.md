@@ -12,6 +12,8 @@
 | `PATCH` | `/v1/me` | Access token | 200 `{ user }` |
 | `POST` | `/v1/email/confirm` | Public token | 200 session. Requires `email-verification` |
 | `POST` | `/v1/email/resend` | Access token | 200 `{ message, retryAfterSeconds }`. Requires `email-verification` |
+| `POST` | `/v1/email/change` | Access token | 200 `{ ok: true, retryAfterSeconds }`. Requires `email-change`. A password account sends `currentPassword` |
+| `POST` | `/v1/email/change/confirm` | Public token | 200 `{ ok: true }`. Requires `email-change`. Revokes every session |
 | `POST` | `/v1/password/request-reset` | Public | 200 `{ message }`, same text for every email. Requires `password-reset` |
 | `POST` | `/v1/password/reset` | Public token | 200 `{ ok: true }`. Requires `password-reset` |
 | `GET` | `/v1/login-methods` | Public | 200 discovery. See [Login methods](../agents/login-methods.md) |
@@ -52,7 +54,7 @@
 | `DELETE` | `/v1/sessions/:id` | Access token | 200 `{ revoked }`. Another user's session is `NOT_FOUND` |
 | `POST` | `/v1/tenants/:id/api-keys/rotate` | Access token | 200 metadata plus `apiKey` once. Requires `tenant-api-keys` |
 | `GET` | `/v1/tenants/:id/api-keys` | Access token | 200 `{ hasKey, prefix, createdAt, rotatedAt }`. Requires `tenant-api-keys` |
-| `GET` | `/v1/me/export` | Access token | 200 `{ user, sessions, identities }`. Requires `account-lifecycle` |
+| `GET` | `/v1/me/export` | Access token | 200 `{ user, sessions, identities, emailChange }`. Requires `account-lifecycle`. `emailChange` is `{ newEmail, expiresAt }` or `null`, with no token |
 | `GET` | `/v1/admin/users` | Access token | 200 `{ users, nextCursor }`. Requires `admin-users` and `isAdmin` |
 | `GET` | `/v1/admin/users/:id` | Access token | 200 user. Requires `admin-users` and `isAdmin` |
 | `GET` | `/.well-known/oauth-authorization-server` | Public | 200 discovery. Requires `mcp-oauth` |

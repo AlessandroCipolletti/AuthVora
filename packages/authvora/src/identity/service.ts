@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { AuthAttemptGuard, accountLocked } from '../abuse/guard.js'
+import { AuthAttemptGuard, accountLocked, rateLimited } from '../abuse/guard.js'
 import { requireJwtSigner, type ResolvedConfig } from '../config.js'
 import { emailVerificationStatus } from '../email/lockout.js'
 import { AuthvoraError, isAuthvoraError, sanitizeDbError } from '../errors.js'
+import type { FeatureId } from '../features/registry.js'
 import { deliverMail } from '../mail/deliver.js'
 import { hashToken, hashesEqual, readToken, signToken, type JwtSigner, type TokenClaims } from './jwt.js'
 import { ARGON2_MAX_BYTES, evaluatePassword, hashPassword, maxPasswordBytes, needsRehash, passwordTooLong, passwordsMatch, type PasswordHashOptions } from './password.js'
@@ -27,6 +28,8 @@ import type {
   AuthvoraMail,
   AuthvoraMailType,
   AuthvoraUser,
+  EmailChangeRequest,
+  EmailChangeRequestResult,
   ChangePasswordInput,
   CreateSessionInput,
   IssuedSession,
@@ -248,7 +251,7 @@ export class IdentityService {
 
   async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthvoraUser> {
     if (typeof userId !== 'string' || userId.trim() === '') throw new AuthvoraError('INVALID_INPUT', 'User id is required.')
-    const patch = parseProfilePatch(input)
+    const patch = parseProfilePatch(input, this.#feature('email-change'))
     const user = await this.repo.findUserById(userId)
     if (!user) throw new AuthvoraError('INVALID_INPUT', 'User not found.')
     if (!accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
@@ -511,6 +514,115 @@ export class IdentityService {
       }
     }
     return this.#complete(events, outcome.session, outcome.challenge)
+  }
+
+  async requestEmailChange(
+    accessToken: string,
+    input: EmailChangeRequest,
+    context: RequestContext = {},
+  ): Promise<EmailChangeRequestResult> {
+    this.#requireFeature('email-change')
+    const verified = await this.verifyAccess(accessToken)
+    const nextEmail = normalizeEmail(input?.email)
+    if (!nextEmail) throw new AuthvoraError('INVALID_INPUT', 'Email is required.')
+    if (nextEmail === verified.user.email) throw new AuthvoraError('INVALID_INPUT', 'That is already the email on this account.')
+    const taken = await this.repo.findUserByEmail(nextEmail)
+    if (taken && taken.id !== verified.user.id) throw new AuthvoraError('EMAIL_IN_USE', 'An account with that email already exists.')
+    const decision = await this.abuse.record('email_change', verified.user.email, context.ip)
+    if (decision.locked) throw rateLimited(decision)
+    const passwordHash = await this.repo.activePasswordHash(verified.user.id)
+    if (passwordHash) {
+      if (typeof input?.currentPassword !== 'string' || input.currentPassword.length === 0) {
+        throw new AuthvoraError('INVALID_INPUT', 'Current password is required.')
+      }
+      const matches = await passwordsMatch(input.currentPassword, passwordHash, passwordHashOptions(this.config))
+      if (!matches) throw new AuthvoraError('INVALID_CREDENTIALS', 'Current password is incorrect.')
+    }
+    const now = this.config.now()
+    const iso = now.toISOString()
+    const cooldown = this.config.emailChange.resendCooldownSeconds
+    const pending = await this.repo.findEmailChangeByUser(verified.user.id)
+    const retryAfterSeconds = cooldownRemaining(pending?.createdAt ?? null, now, cooldown)
+    if (retryAfterSeconds > 0) {
+      throw new AuthvoraError('RESEND_COOLDOWN', 'Email change was requested recently.', { retryAfterSeconds })
+    }
+    const token = randomToken()
+    const expiresAt = new Date(now.getTime() + this.config.emailChange.ttlHours * 3_600_000).toISOString()
+    const events: AuthvoraEvent[] = []
+    try {
+      await this.repo.transaction(async () => {
+        const user = await this.repo.findUserById(verified.user.id)
+        if (!user || !accountActive(user)) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
+        if (user.email === nextEmail) throw new AuthvoraError('INVALID_INPUT', 'That is already the email on this account.')
+        const stillTaken = await this.repo.findUserByEmail(nextEmail)
+        if (stillTaken && stillTaken.id !== user.id) throw new AuthvoraError('EMAIL_IN_USE', 'An account with that email already exists.')
+        const current = await this.repo.findEmailChangeByUser(user.id)
+        const wait = cooldownRemaining(current?.createdAt ?? null, now, cooldown)
+        if (wait > 0) throw new AuthvoraError('RESEND_COOLDOWN', 'Email change was requested recently.', { retryAfterSeconds: wait })
+        await this.repo.replaceEmailChange({
+          id: randomUUID(),
+          userId: user.id,
+          newEmail: nextEmail,
+          tokenHash: hashToken(token),
+          expiresAt,
+          createdAt: iso,
+        })
+        const event = this.#event('email.change_requested', user.id, iso)
+        await this.repo.audit(event)
+        events.push(event)
+        await deliverMail(this.config, this.#addressMail(user, nextEmail, 'email_change', { token, expiresAt }))
+        await deliverMail(this.config, this.#addressMail(user, user.email, 'email_change_notice', { newEmail: nextEmail }))
+      })
+    } catch (error) {
+      rethrow(error)
+    }
+    await this.#flush(events)
+    return { ok: true, retryAfterSeconds: cooldown }
+  }
+
+  async confirmEmailChange(input: { token?: unknown }, context: RequestContext = {}): Promise<{ ok: true }> {
+    this.#requireFeature('email-change')
+    const raw = cleanOpaqueToken(input?.token)
+    if (!raw) {
+      await this.#countBadEmailChange(null, context)
+      throw new AuthvoraError('INVALID_EMAIL_CHANGE_TOKEN', 'Email change link is invalid or expired.')
+    }
+    const tokenHash = hashToken(raw)
+    const iso = this.config.now().toISOString()
+    const found = await this.repo.findEmailChangeByHash(tokenHash)
+    if (!found?.user || found.expiresAt <= iso || !hashesEqual(found.tokenHash, tokenHash)) {
+      await this.#countBadEmailChange(found?.user?.email ?? null, context)
+      throw new AuthvoraError('INVALID_EMAIL_CHANGE_TOKEN', 'Email change link is invalid or expired.')
+    }
+    const pendingUser = found.user
+    if (!accountActive(pendingUser)) {
+      await this.#countBadEmailChange(pendingUser.email, context)
+      throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
+    }
+    const events: AuthvoraEvent[] = []
+    try {
+      await this.repo.transaction(async () => {
+        const owner = await this.repo.findUserByEmail(found.newEmail)
+        if (owner && owner.id !== pendingUser.id) throw new AuthvoraError('EMAIL_IN_USE', 'An account with that email already exists.')
+        const consumed = await this.repo.consumeEmailChange(pendingUser.id, tokenHash, iso)
+        if (!consumed) throw new AuthvoraError('INVALID_EMAIL_CHANGE_TOKEN', 'Email change link is invalid or expired.')
+        const applied = await this.repo.applyEmailChange(pendingUser.id, found.newEmail, iso)
+        if (!applied) throw new AuthvoraError('ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE)
+        const changed = this.#event('email.changed', pendingUser.id, iso, { email: found.newEmail })
+        await this.repo.audit(changed)
+        events.push(changed)
+        const revoked = await this.repo.revokeAllForUser(pendingUser.id, iso)
+        if (revoked > 0) {
+          const cleared = this.#event('session.revoked', pendingUser.id, iso, { reason: 'email_changed' })
+          await this.repo.audit(cleared)
+          events.push(cleared)
+        }
+      })
+    } catch (error) {
+      rethrow(error)
+    }
+    await this.#flush(events)
+    return { ok: true }
   }
 
   async lockoutStatus(userId: string) {
@@ -920,20 +1032,33 @@ export class IdentityService {
   }
 
   #mail(user: AuthvoraUser, type: AuthvoraMailType, extra?: { token: string; expiresAt: string }): AuthvoraMail {
-    const data: AuthvoraMail['data'] = { firstName: user.firstName, lastName: user.lastName }
-    if (extra) {
-      data.token = extra.token
-      data.expiresAt = extra.expiresAt
-    }
-    return { type, to: user.email, locale: user.preferredLanguage, data }
+    return this.#addressMail(user, user.email, type, extra)
   }
 
-  #feature(id: 'email-verification' | 'password-reset'): boolean {
+  #addressMail(
+    user: AuthvoraUser,
+    to: string,
+    type: AuthvoraMailType,
+    extra?: { token?: string; expiresAt?: string; newEmail?: string },
+  ): AuthvoraMail {
+    const data: AuthvoraMail['data'] = { firstName: user.firstName, lastName: user.lastName }
+    if (extra?.token) data.token = extra.token
+    if (extra?.expiresAt) data.expiresAt = extra.expiresAt
+    if (extra?.newEmail) data.newEmail = extra.newEmail
+    return { type, to, locale: user.preferredLanguage, data }
+  }
+
+  #feature(id: FeatureId): boolean {
     return this.config.features.includes(id)
   }
 
-  #requireFeature(id: 'email-verification' | 'password-reset'): void {
+  #requireFeature(id: FeatureId): void {
     if (!this.#feature(id)) throw new AuthvoraError('FEATURE_DISABLED', `Feature ${id} is not enabled.`)
+  }
+
+  async #countBadEmailChange(email: string | null, context: RequestContext): Promise<void> {
+    const decision = await this.abuse.record('email_change', email, context.ip)
+    if (decision.locked) throw rateLimited(decision)
   }
 
   #assertPasswordMethod(): void {
@@ -1038,14 +1163,20 @@ function passwordHashOptions(config: ResolvedConfig): PasswordHashOptions {
   }
 }
 
-function parseProfilePatch(input: UpdateProfileInput): {
+function parseProfilePatch(input: UpdateProfileInput, emailChangeEnabled: boolean): {
   fields: string[]
   values: { firstName?: string | null; lastName?: string | null; preferredLanguage?: string | null }
 } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AuthvoraError('INVALID_INPUT', 'Profile patch is required.')
   const record = input as unknown as Record<string, unknown>
-  if ('email' in record || 'password' in record) {
-    throw new AuthvoraError('INVALID_INPUT', 'Email and password cannot be changed with updateProfile.')
+  if ('email' in record) {
+    if (emailChangeEnabled) {
+      throw new AuthvoraError('INVALID_INPUT', 'Change email with POST /v1/email/change and POST /v1/email/change/confirm.')
+    }
+    throw new AuthvoraError('FEATURE_DISABLED', 'email-change is not enabled.')
+  }
+  if ('password' in record) {
+    throw new AuthvoraError('INVALID_INPUT', 'Password cannot be changed with updateProfile.')
   }
   const values: { firstName?: string | null; lastName?: string | null; preferredLanguage?: string | null } = {}
   const fields: string[] = []

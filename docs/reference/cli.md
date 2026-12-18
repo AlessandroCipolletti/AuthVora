@@ -31,7 +31,7 @@ authvora inspect|init|doctor|manifest|features list|features enable|features dis
 | `import members --file <path>` | Upsert memberships on `(tenantId, userId)`. Requires `tenancy`. Run users and tenants first |
 | `webhooks deliver` | Send due signed deliveries. Requires `webhooks` and `AUTHVORA_WEBHOOK_ENCRYPTION_KEY` |
 
-`features enable tenant-api-keys` also plans `tenancy`, because that feature requires it. `core` is always on and is not an enable or disable id. `oauth-discord`, `email-change`, and `saml-sso` are rejected.
+`features enable tenant-api-keys` also plans `tenancy`, because that feature requires it. `core` is always on and is not an enable or disable id. `oauth-discord` and `saml-sso` are rejected. `email-change` is a feature id.
 
 The CLI process has no `sendMail` hook. `doctor` then warns `MAIL_ADAPTER_MISSING` when email verification, password reset, or email OTP is enabled. Pass `sendMail` in the host process. `auth.doctor()` there reports `MAIL_ADAPTER_READY`.
 

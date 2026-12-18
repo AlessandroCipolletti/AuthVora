@@ -2,6 +2,7 @@
   "core": ["identity.test.ts"],
   "email-verification": ["email-verification.test.ts"],
   "password-reset": ["password-reset.test.ts"],
+  "email-change": ["email-change.test.ts"],
   "oauth-google": ["oauth.test.ts"],
   "oauth-facebook": ["oauth.test.ts"],
   "oauth-github": ["oauth.test.ts"],

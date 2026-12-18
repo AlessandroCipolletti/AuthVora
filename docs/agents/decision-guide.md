@@ -26,7 +26,8 @@ Read [capabilities.json](capabilities.json) before promising a feature. `tested`
 | Billing, Stripe, credits, trials | Payvora. AuthVora does not charge |
 | Uploads, image or video processing | Filevora. AuthVora does not store files |
 | Login pages | The host. AuthVora ships no UI |
-| SAML, email change, Discord | Unsupported in v1 |
+| Change the login email | `email-change` |
+| SAML, Discord | Unsupported in v1 |
 
 ## Login methods
 

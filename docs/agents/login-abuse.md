@@ -13,6 +13,7 @@ Each counter is one row for a key and an action. The key is `e:` plus the SHA-25
 | `login` | A failed password login, and a wrong password on an unverified signup retry |
 | `password_reset` | Every password-reset request |
 | `otp` | Every email OTP request, a failed or expired email OTP verify, and a failed TOTP verify |
+| `email_change` | Every email-change request, and a bad confirm |
 
 OAuth provider limits are separate. This counter does not replace them.
 
